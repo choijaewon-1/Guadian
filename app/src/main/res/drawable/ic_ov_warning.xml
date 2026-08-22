@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 피그마 Picto/Warning (2-5 · 100×88) — 주황 삼각형 + 먹색 '!' -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="88dp"
+    android:viewportWidth="100"
+    android:viewportHeight="88">
+    <group
+        android:translateX="14.35"
+        android:translateY="7.41">
+        <path
+            android:fillColor="#FF8A1F"
+            android:pathData="M28.1224,4.06298C31.6766,-1.35434 39.6182,-1.35432 43.1724,4.06299L69.8049,44.6563C73.7316,50.6415 69.4381,58.5933 62.2799,58.5933H9.01495C1.85668,58.5933 -2.43678,50.6414 1.48993,44.6563L28.1224,4.06298Z" />
+    </group>
+    <path
+        android:fillColor="#1A1200"
+        android:pathData="M47,27 A3,3 0 0 1 53,27 V44 A3,3 0 0 1 47,44 Z" />
+    <path
+        android:fillColor="#1A1200"
+        android:pathData="M46.5,53 A3.5,3.5 0 1,0 53.5,53 A3.5,3.5 0 1,0 46.5,53 Z" />
+</vector>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  10G · 보호 결과 (피그마 1084:1461).
+  앱바 없음 — 맨 위 파란 머리(268 · #1F63E0 · 체크 48 · 26 Bold · 15 Regular)
+  → "보호 결과" 라벨 → 결과 카드(#F5F7FA · r16 · 줄 48 · 색 막대 6×26) → 아래 CTA 56.
+  머리는 화면 끝까지 닿아야 하므로 좌우 여백 24는 카드 구역만 보유. 내용: Kotlin에서 그리기
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen"
+    android:orientation="vertical"
+    android:paddingBottom="24dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <!-- CTA·저장 실패 안내: Kotlin에서 추가 (이미 확인한 기록이면 문구 다름) -->
+    <LinearLayout
+        android:id="@+id/footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="24dp"
+        android:orientation="vertical" />
+</LinearLayout>

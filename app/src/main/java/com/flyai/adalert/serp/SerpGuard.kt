@@ -1,0 +1,388 @@
+package com.flyai.adalert.serp
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/**
+ * 빨강(HIGH) 검색 결과 **탭 시 설명 시트 우선 표시** 관문.
+ *
+ * ## 배지 창이 못 하는 이유
+ * [SerpBadgeOverlay]는 `FLAG_NOT_TOUCHABLE` — 터치 통과. 플래그 제거 금지
+ * (배지는 결과 열 칸 위 표시라 터치를 받으면 안전한 결과까지 탭 불가).
+ * 따라서 **탭을 받는 창 별도** — 빨강 결과 위에만, 그 칸 크기로만 표시.
+ *
+ * ## 완전차단 아님 — 설명 후 선택
+ * 빨강 광고: 터치 가드가 클릭 자체 차단. 검색 결과: **사용자가 직접 고른 것** —
+ * 가려던 사람을 가두면 앱 이탈. 한 번 설명 후 계속 진행 시 그 결과만 관문 해제·통과.
+ *
+ * ## 생김새: 쉴드(Shield)와 동일
+ * 아래에서 올라온 흰 시트, 손잡이 막대, 제목 한 줄, 설명, 근거 상자, 큰 버튼 둘.
+ * 색·크기 값은 `Look`에서 **옮겨 적은 값**(참조 아님) — 패키지 밖 클래스 import 없음 원칙
+ * ([SerpFeature] 참고). 저쪽 값 변경 시 수동 동기화 필요.
+ */
+internal class SerpGuard(
+    private val context: Context,
+    /** 관문 통과 호스트 알림. 트래커가 다음 [update]에서 그 칸 제외 */
+    private val onPass: (String) -> Unit
+) {
+
+    private companion object {
+        // ── Look에서 옮겨 적은 값 (com.flyai.adalert.Look) ──
+        const val MINT = "#5A5A5A"
+        const val CARD = "#FFFFFF"
+        const val LINE = "#D8DEE4"
+        const val INK = "#13171B"
+        const val INK_BODY = "#202428"
+        const val INK_SOFT = "#666F78"
+        const val INK_FAINT = "#8F969D"
+        const val ON_MINT = "#FFFFFF"
+        const val GRABBER = "#ECEEF1"
+        const val DANGER = "#D32F2F"
+        const val DANGER_TINT = "#FFEBEE"
+        const val DANGER_LINE = "#EF9A9A"
+        // 주의(주황) — 광고 쪽 Look.WARN 계열과 같은 값
+        const val WARN = "#F57C00"
+        const val WARN_TINT = "#FFF3E0"
+        const val WARN_LINE = "#FFCC80"
+
+        /** 관문 최소 칸 높이 — 손끝보다 작으면 오조작 유발 */
+        const val MIN_GUARD_DP = 24
+
+        /**
+         * 설명 시트 자동 종료 상한 (안전핀).
+         *
+         * 화면 전체 덮는 터치 수신 창 — 어떤 경로로도 눌러붙기 금지.
+         * [clear]가 시트를 닫지 않게 된 자리를 이 상한이 대체. 읽기 30초면 충분,
+         * 버튼 둘 중 하나 탭 시 그 전에 종료.
+         */
+        const val SHEET_MAX_MS = 30_000L
+    }
+
+    private val windowManager by lazy {
+        context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    /** 결과 칸 하나당 창 하나 — 전체 화면 창 하나면 나머지 결과 탭 불가 */
+    private val panels = mutableMapOf<String, View>()
+
+    /** 현재 관문 걸린 칸들 — 키(호스트+좌표) → 판정·자리 */
+    private var guarded: List<Guard> = emptyList()
+
+    private var sheet: FrameLayout? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val autoDismiss = Runnable {
+        Log.i(SERP_TAG, "serp 설명 시트 자동 종료 (${SHEET_MAX_MS / 1000}초)")
+        closeSheet()
+    }
+
+    private data class Guard(val host: String, val rect: Rect, val verdict: SerpVerdict) {
+        val key: String get() = "$host@${rect.left},${rect.top},${rect.width()},${rect.height()}"
+        /** 빨강 = 차단(나가는 길만), 주황 = 주의(그래도 보기 가능). spec.md 3 */
+        val blocked: Boolean get() = verdict.grade == RiskGrade.HIGH
+    }
+
+    private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
+
+    private fun color(hex: String) = Color.parseColor(hex)
+
+    /**
+     * 이 화면의 관문 대상 칸들. 매 스캔마다 통째로 교체.
+     *
+     * 좌표 동일 시 창 재생성 없음 — 스캔 주기 150ms, 매번 창을 떼었다 붙이면
+     * 그 사이 터치 유실.
+     */
+    fun update(marks: List<Triple<String, Rect, SerpVerdict>>) {
+        val next = marks
+            .filter { (_, rect, _) -> rect.width() > 0 && rect.height() >= dp(MIN_GUARD_DP) }
+            .map { (host, rect, verdict) -> Guard(host, Rect(rect), verdict) }
+        if (next.map { it.key } == guarded.map { it.key }) {
+            guarded = next
+            return
+        }
+        guarded = next
+
+        val wanted = next.associateBy { it.key }
+        // 사라진 칸의 창 제거
+        for (key in panels.keys.toList()) {
+            if (key !in wanted) {
+                panels.remove(key)?.let { runCatching { windowManager.removeView(it) } }
+            }
+        }
+        // 새로 생긴 칸에 창 추가
+        for ((key, guard) in wanted) {
+            if (key in panels) continue
+            val view = View(context).apply {
+                setOnClickListener { openSheet(guard) }
+            }
+            runCatching { windowManager.addView(view, params(guard.rect)) }
+                .onSuccess { panels[key] = view }
+                .onFailure { Log.w(SERP_TAG, "serp 관문 창을 띄우지 못했다: $it") }
+        }
+    }
+
+    /**
+     * 스크롤만큼 창 이동. 재판정 없이 자리만 추적 —
+     * [SerpBadgeOverlay.offsetBy]와 같은 이유, 정확한 자리는 다음 스캔이 결정.
+     */
+    fun offsetBy(dy: Int) {
+        if (dy == 0 || guarded.isEmpty()) return
+        val moved = guarded.map { it.copy(rect = Rect(it.rect).apply { offset(0, dy) }) }
+        // 키에 좌표 포함 — 창 목록의 키도 함께 이동
+        val remapped = mutableMapOf<String, View>()
+        for ((old, guard) in guarded.zip(moved)) {
+            val view = panels.remove(old.key) ?: continue
+            runCatching { windowManager.updateViewLayout(view, params(guard.rect)) }
+            remapped[guard.key] = view
+        }
+        // 짝 없는 잔여 창 제거 (정상 경로에서는 비어 있음)
+        for (view in panels.values) runCatching { windowManager.removeView(view) }
+        panels.clear()
+        panels.putAll(remapped)
+        guarded = moved
+    }
+
+    /**
+     * 관문 창만 제거. **설명 시트는 유지.**
+     *
+     * 시트는 전체 화면 창 — 떠 있는 동안 `rootInActiveWindow`가 크롬 대신 이 창을 반환.
+     * [SerpTracker] 화면 관문이 "검색 결과 아님"으로 읽고 dropAll → clear 경로 진입,
+     * 예전에는 그 길에서 시트가 **자기 자신을 닫음** — 실기기에서 1~3초 만에 소실
+     * (실측 2.8초, 1.4초).
+     *
+     * 시트는 사용자 응답 필수 관문. 닫는 경로: 버튼 둘, 화면 꺼짐([dismissAll]),
+     * [SHEET_MAX_MS] 안전핀뿐.
+     */
+    fun clear() {
+        for (view in panels.values) runCatching { windowManager.removeView(view) }
+        panels.clear()
+        guarded = emptyList()
+    }
+
+    /** 관문·시트 **전부** 제거. 화면 꺼짐·서비스 종료 시에만 호출 */
+    fun dismissAll() {
+        if (sheet != null) Log.i(SERP_TAG, "serp 시트 닫힘 — 전체 정리(dismissAll)")
+        clear()
+        closeSheet()
+    }
+
+    private fun params(r: Rect) = WindowManager.LayoutParams(
+        r.width(), r.height(),
+        r.left, r.top,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        // 터치 수신(NOT_TOUCHABLE 없음) — 첫 탭 대신 받기가 이 창의 존재 이유.
+        // 키 입력은 아래로 통과 — 뒤로 가기 유지
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+
+    // ── 설명 시트 ────────────────────────────────────────────────────────────
+
+    private fun openSheet(guard: Guard) {
+        if (sheet != null) return
+        Log.i(SERP_TAG, "serp 관문 탭 host=${guard.host}")
+
+        val root = FrameLayout(context).apply {
+            setBackgroundColor(Color.argb(216, 20, 28, 24))
+            // 시트 밖 탭 시 아래 페이지 탭 금지 — 동작 없음
+            setOnClickListener { }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        runCatching { windowManager.addView(root, params) }
+            .onFailure { Log.w(SERP_TAG, "serp 설명 시트를 띄우지 못했다: $it"); return }
+        sheet = root
+        root.addView(card(guard))
+        // 안전핀 — 터치 수신 창이라 잔류 자체가 위험
+        handler.removeCallbacks(autoDismiss)
+        handler.postDelayed(autoDismiss, SHEET_MAX_MS)
+    }
+
+    private fun closeSheet() {
+        handler.removeCallbacks(autoDismiss)
+        sheet?.let { runCatching { windowManager.removeView(it) } }
+        sheet = null
+    }
+
+    private fun card(guard: Guard): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(color(CARD))
+            cornerRadii = floatArrayOf(
+                dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(),
+                0f, 0f, 0f, 0f
+            )
+        }
+        setPadding(dp(24), dp(12), dp(24), dp(24))
+        layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        )
+
+        // 아래에서 올라온 창임을 알리는 손잡이 (44×5 · 반경 3)
+        addView(View(context).apply {
+            background = GradientDrawable().apply {
+                setColor(color(GRABBER))
+                cornerRadius = dp(3).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(5)).apply {
+                bottomMargin = dp(12)
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        })
+
+        addView(TextView(context).apply {
+            text = if (guard.blocked) "사기 (위험) 접속 차단" else "위험합니다"
+            textSize = 22f
+            letterSpacing = -0.02f
+            includeFontPadding = false
+            typeface = bold()
+            setTextColor(color(INK))
+            layoutParams = wide().apply { bottomMargin = dp(12) }
+        })
+
+        addView(TextView(context).apply {
+            text = if (guard.blocked) "이 검색 결과는 악성 도메인으로 확인된 곳이에요.\n들어갈 수 없어요."
+            else "이 검색 결과는 위험한 곳으로 보여요.\n들어가지 않는 것을 권해드려요."
+            textSize = 14f
+            letterSpacing = -0.005f
+            includeFontPadding = false
+            typeface = medium()
+            setLineSpacing(dp(5).toFloat(), 1f)
+            setTextColor(color(INK_SOFT))
+            layoutParams = wide().apply { bottomMargin = dp(12) }
+        })
+
+        // **왜** 위험한지 한 줄 — 판정 근거 그대로 사용. 사용자 스스로 판단할 근거 제공
+        addView(signalBox(guard))
+
+        addView(bigButton("돌아가기", primary = true) {
+            Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '돌아가기'")
+            closeSheet()
+        })
+        // 차단(빨강): 진입 경로 없음. 주의(주황)만 '그래도 보기' 선택 가능
+        if (!guard.blocked) addView(bigButton("그래도 보기", primary = false) {
+            Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '그래도 보기' host=${guard.host}")
+            closeSheet()
+            onPass(guard.host)
+        })
+    }
+
+    private fun signalBox(guard: Guard): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = GradientDrawable().apply {
+            setColor(color(if (guard.blocked) DANGER_TINT else WARN_TINT))
+            cornerRadius = dp(20).toFloat()
+            setStroke(dp(2), color(if (guard.blocked) DANGER_LINE else WARN_LINE))
+        }
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        layoutParams = wide().apply { bottomMargin = dp(12) }
+
+        addView(TextView(context).apply {
+            text = "!"
+            textSize = 16f
+            includeFontPadding = false
+            typeface = bold()
+            gravity = Gravity.CENTER
+            setTextColor(color(if (guard.blocked) DANGER else WARN))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(CARD))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                rightMargin = dp(12)
+            }
+        })
+
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply {
+                // 근거 빈 판정은 없음(규칙·판별기 둘 다 이유 기입) —
+                // 비었을 때 빈 칸 방지용 등급 이름 폴백
+                text = guard.verdict.reason.ifBlank { guard.verdict.grade.label }
+                textSize = 16f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                typeface = medium()
+                setTextColor(color(INK_BODY))
+                maxLines = 2
+            })
+            addView(TextView(context).apply {
+                text = guard.host
+                textSize = 12f
+                letterSpacing = -0.005f
+                includeFontPadding = false
+                setTextColor(color(INK_FAINT))
+                maxLines = 1
+                setPadding(0, dp(4), 0, 0)
+            })
+        })
+    }
+
+    private fun bigButton(label: String, primary: Boolean, onTap: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            textSize = 16f
+            letterSpacing = -0.015f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            typeface = if (primary) bold() else medium()
+            setTextColor(color(if (primary) ON_MINT else INK))
+            background = GradientDrawable().apply {
+                setColor(if (primary) color(MINT) else Color.TRANSPARENT)
+                cornerRadius = dp(if (primary) 30 else 18).toFloat()
+                if (!primary) setStroke(dp(2), color(LINE))
+            }
+            isClickable = true
+            setOnClickListener { onTap() }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(60)
+            ).apply { bottomMargin = dp(12) }
+        }
+
+    private fun wide() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    )
+
+    /**
+     * 앱 공용 Noto 글꼴. **R 클래스 import 없음** — 패키지 밖 미참조 원칙상
+     * 리소스도 이름으로 조회. 미발견 시 시스템 글꼴 폴백.
+     */
+    private fun bold(): Typeface = face("noto_sans_kr_bold", Typeface.DEFAULT_BOLD)
+    private fun medium(): Typeface = face("noto_sans_kr_medium", Typeface.DEFAULT)
+
+    private fun face(name: String, fallback: Typeface): Typeface {
+        cache[name]?.let { return it }
+        val id = context.resources.getIdentifier(name, "font", context.packageName)
+        val font = if (id == 0) fallback
+        else runCatching { context.resources.getFont(id) }.getOrDefault(fallback)
+        cache[name] = font
+        return font
+    }
+
+    private val cache = mutableMapOf<String, Typeface>()
+}

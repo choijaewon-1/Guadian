@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  가족 연결. 피그마 v2에 이 화면의 프레임이 없어 01(계정 만들기)과 같은 뼈대 —
+  앱바(뒤로 44 x=7 + 제목 20 Bold) · 큰 제목 24 Bold · 부제 16/150% ·
+  라벨 14 Bold #525C6E · 입력칸 BigField(#F5F7FA r12 · 22 Bold) 60 · 안내 상자 #E8F0FF r16 ·
+  하단 BigButton + LineButton(Secondary #EEF1F5 · 16 Medium).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingEnd="24dp">
+
+        <ImageView
+            android:id="@+id/btn_back"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:contentDescription="뒤로"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/AppBarTitle"
+            android:layout_marginStart="1dp"
+            android:text="가족 연결" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="24dp"
+            android:paddingEnd="24dp">
+
+            <TextView
+                style="@style/TitleBig"
+                android:layout_width="match_parent"
+                android:layout_marginTop="28dp"
+                android:text="가족과 연결하기" />
+
+            <TextView
+                style="@style/TitleSub"
+                android:layout_marginTop="8dp"
+                android:text="보호자 휴대폰에서 받은 숫자 두 개를 넣어 주세요" />
+
+            <TextView
+                android:id="@+id/label_code"
+                style="@style/SectionLabel"
+                android:layout_marginTop="34dp"
+                android:text="가족 아이디 · 숫자 6자리" />
+
+            <EditText
+                android:id="@+id/input_code"
+                style="@style/BigField"
+                android:layout_height="60dp"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:hint="298044"
+                android:importantForAutofill="no"
+                android:includeFontPadding="false"
+                android:inputType="number"
+                android:letterSpacing="0.12"
+                android:maxLength="6"
+                android:paddingStart="18dp"
+                android:paddingTop="0dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="0dp" />
+
+            <TextView
+                android:id="@+id/label_pin"
+                style="@style/SectionLabel"
+                android:layout_marginTop="20dp"
+                android:text="비밀번호 · 숫자 4자리" />
+
+            <EditText
+                android:id="@+id/input_pin"
+                style="@style/BigField"
+                android:layout_height="60dp"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:hint="9718"
+                android:importantForAutofill="no"
+                android:includeFontPadding="false"
+                android:inputType="number"
+                android:letterSpacing="0.12"
+                android:maxLength="4"
+                android:paddingStart="18dp"
+                android:paddingTop="0dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="0dp" />
+
+            <!-- 새 가족 생성 시에만 보이는 안내 상자. 바탕(#E8F0FF r16): LoginActivity에서 그리기 -->
+            <LinearLayout
+                android:id="@+id/box_made"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="32dp"
+                android:orientation="vertical"
+                android:padding="20dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/text_made"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.015"
+                    android:lineHeight="22sp"
+                    android:textColor="@color/ink_soft"
+                    android:textSize="14.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/text_message"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.015"
+                android:lineHeight="18sp"
+                android:textColor="@color/ink_muted"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <Button
+        android:id="@+id/btn_join"
+        style="@style/BigButton"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="24dp"
+        android:text="가족 참여하기" />
+
+    <Button
+        android:id="@+id/btn_create"
+        style="@style/LineButton"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="24dp"
+        android:text="새 가족 만들기" />
+</LinearLayout>

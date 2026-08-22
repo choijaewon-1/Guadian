@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  07G · 위험 이벤트 (피그마 1084:1324).
+  앱바(뒤로 44 · 제목 20 Bold) → 등급 칩(24 · r999) → 날짜별 회색 카드 목록 → 아래 CTA 56.
+  시안 좌우 여백은 이 화면만 20(다른 화면은 24). 목록: Kotlin이 Row.card/Row.bar로 그리기
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="24dp">
+
+    <!-- 앱바: 뒤로 화살표 x=7 · 제목 x=52 · 도움말 오른쪽 끝(x=339) -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp">
+
+        <ImageView
+            android:id="@+id/btn_back"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="7dp"
+            android:contentDescription="뒤로"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/AppBarTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="52dp"
+            android:text="위험 이벤트" />
+
+        <ImageView
+            android:id="@+id/btn_info"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_gravity="end"
+            android:layout_marginEnd="7dp"
+            android:contentDescription="이 화면 설명"
+            android:src="@drawable/ic_rpt_help" />
+    </FrameLayout>
+
+    <!-- 시안에는 부제 없음. 도움말 탭 시에만 한 줄 표시 -->
+    <TextView
+        android:id="@+id/text_sub"
+        style="@style/TitleSub"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="20dp"
+        android:text="오늘 감지된 중요한 기록만 모았어요"
+        android:visibility="gone" />
+
+    <!-- 칩: 높이 24 · r999 · 가로 여백 10 · 13 Bold · 사이 8. 켜진 것 #1F63E0/흰 글자, 나머지 #EEF1F5/#525C6E -->
+    <LinearLayout
+        android:id="@+id/chips"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="11dp"
+        android:layout_marginEnd="20dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/chip_all"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.015"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/chip_todo"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.015"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/chip_done"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:letterSpacing="-0.015"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 칩 아래 26에서 첫 날짜 라벨 시작 (시안 y=158) -->
+    <ScrollView
+        android:id="@+id/scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="26dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/list_events"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:descendantFocusability="blocksDescendants"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp" />
+    </ScrollView>
+
+    <Button
+        android:id="@+id/btn_top"
+        style="@style/BigButton"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="24dp"
+        android:text="확인이 필요한 기록 보기" />
+</LinearLayout>

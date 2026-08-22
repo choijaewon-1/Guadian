@@ -1,0 +1,12 @@
+[
+  {"url": "https://www.coupang.com/", "expect": "LOW", "why": "평범한 쇼핑몰 첫 화면"},
+  {"url": "https://news.naver.com/", "expect": "LOW", "why": "뉴스 포털"},
+  {"url": "https://www.kbstar.com/", "expect": "LOW", "why": "진짜 은행 — 공식 도메인"},
+  {"url": "https://www.gov.kr/", "expect": "LOW", "why": "진짜 공공기관"},
+  {"url": "https://www.musinsa.com/", "expect": "LOW", "why": "쇼핑몰"},
+  {"url": "https://www.lina.co.kr/", "expect": "MEDIUM", "why": "보험 상담 신청 폼(개인정보) — 공식이어도 중위험"},
+  {"url": "https://11teamsportsxh.top/secure", "expect": "HIGH", "why": "ut1 차단 목록 도메인 — 빠른 길 0"},
+  {"url": "https://noonootvv2.store/", "expect": "HIGH", "why": "불법 다시보기 (APK·콘텐츠팜 계열) — 살아 있지 않을 수 있음"},
+  {"url": "https://example.com/", "expect": "LOW", "why": "내용 있는 평범한 페이지"},
+  {"url": "https://httpbin.org/status/404", "expect": "MEDIUM", "why": "존재하지 않는 페이지 → 확인 불가"}
+]

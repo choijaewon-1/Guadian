@@ -1,0 +1,754 @@
+"""판정 에이전트 — Claude가 도구를 골라 쓰며 착지 페이지의 위험도 판정
+
+예전(main._ask_llm): 코드가 정한 순서 하나 — 페이지 1번 읽기 → Claude에 1번 묻기.
+한계: 본문이 비면(JS 렌더링·리다이렉트 껍데기) "확인 못 함"으로 종료, "KB국민은행"이
+적힌 kb-star.top은 글자만으로는 사칭 판별 불가
+
+여기서는 **운전대는 Claude, 가드레일은 코드.**
+ - 도구 종류·개수·순서는 Claude가 결정 (코드에는 루프만, 분기 없음)
+ - 코드가 강제하는 것 셋:
+     ① 예산 — 도구 호출 MAX_TOOL_CALLS번, 벽시계 WALL_BUDGET_S초. 초과 시 그때까지 본 것으로 판정
+     ② 근거 — 고위험의 evidence는 **도구가 돌려준 결과 어딘가에** 실재 필수
+     ③ 형식 — 최종 판정은 final_verdict 도구의 스키마로만 수신 (지어낸 등급·유형 불가)
+
+도구 = 지금의 DB와 룰: 차단 목록(SQLite) · 판정 기록(SQLite) · 페이지 읽기 ·
+페이지 신호(폼·스크립트·브랜드 언급) · 브랜드→공식 도메인 표 · 도메인 등록일(RDAP)
+"""
+
+from __future__ import annotations
+
+import html as _html
+import json
+import logging
+import re
+import sqlite3
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Callable
+from urllib.parse import urljoin, urlparse
+
+import requests
+from bs4 import BeautifulSoup
+from concurrent.futures import ThreadPoolExecutor, wait
+
+log = logging.getLogger("judge.agent")
+
+# ── 예산 ─────────────────────────────────────────────────────────────────────
+#
+# 폰의 "확인 중" 화면은 ANALYZE_TIMEOUT_MS(12초)에 종료. 서버는 빠른 길(차단 목록·캐시)을
+# 거친 뒤 여기로 오므로, 에이전트 전체가 그 안에 끝나야 사용자에게 판정 표시
+# 도구 하나 최대 3.5초(페이지)·1.5초(RDAP), Claude 한 번 1~2초 — 4번이면 넉넉히 소진
+# 미리 모으기(prefetch) 뒤 Claude가 **추가로** 쓸 수 있는 도구 수. 흔한 것(페이지·신호·
+# 차단 목록·기록·등록일)은 이미 모아 첫 질문에 포함 — 대부분 추가 도구 없이 종료
+MAX_TOOL_CALLS = 3
+WALL_BUDGET_S = 7.5
+FETCH_TIMEOUT_S = 3.5
+SIGNAL_FETCH_TIMEOUT_S = 2.5
+RDAP_TIMEOUT_S = 1.5
+MAX_REDIRECT_HOPS = 3
+# Claude에 넘기는 본문 길이. 판정 신호는 상단에 집중, 길수록 응답 지연(실측 호출당 0.5~1초)
+MAX_PAGE_CHARS = 2500
+MAX_TOKENS = 450
+# 이보다 최근 등록된 도메인 = "새 도메인". 사칭·피싱 도메인은 며칠 만에 생성·폐기
+YOUNG_DOMAIN_DAYS = 30
+
+_MOBILE_UA = (
+    "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36"
+)
+
+_JS_REDIRECT = re.compile(
+    r"""location\.(?:replace|assign)\(\s*['"]([^'"]+)['"]"""
+    r"""|location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"""
+    r"""|http-equiv=["']refresh["'][^>]*url=([^"'>\s]+)""",
+    re.I,
+)
+
+# ── 브랜드 → 공식 도메인 ──────────────────────────────────────────────────────
+#
+# **이 표가 이 서버의 자산.** 외부 수신이 아니라 직접 큐레이션
+# 사칭 탐지 = "브랜드 이름은 적혀 있는데 도메인은 그 브랜드 것이 아님" — 전제는 브랜드별 도메인 지식
+# 어르신이 당하는 사칭 대상(은행·카드·공공기관·통신사·택배·큰 쇼핑몰) 우선 수록.
+# 별칭 비교는 소문자·공백 제거 기준
+BRANDS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+    # 은행
+    (("국민은행", "kb국민은행", "kb은행", "kbstar", "kb bank"), ("kbstar.com", "kbcard.com", "kbfg.com")),
+    (("신한은행", "신한카드", "신한"), ("shinhan.com", "shinhancard.com")),
+    (("우리은행", "우리카드"), ("wooribank.com", "wooricard.com")),
+    (("하나은행", "하나카드", "kebhana"), ("hanabank.com", "kebhana.com", "hanacard.co.kr")),
+    (("농협", "nh농협", "농협은행", "nh은행"), ("nonghyup.com", "nhbank.com", "nhcard.com")),
+    (("기업은행", "ibk기업은행", "ibk"), ("ibk.co.kr",)),
+    (("카카오뱅크",), ("kakaobank.com",)),
+    (("케이뱅크", "k뱅크"), ("kbanknow.com",)),
+    (("토스", "토스뱅크", "toss"), ("toss.im", "tossbank.com")),
+    (("새마을금고",), ("kfcc.co.kr",)),
+    (("신협",), ("cu.co.kr",)),
+    (("우체국", "우체국예금", "우체국택배"), ("epost.go.kr", "epostbank.go.kr")),
+    (("산업은행", "kdb"), ("kdb.co.kr",)),
+    (("수협", "수협은행"), ("suhyup-bank.com",)),
+    (("sc제일은행", "제일은행"), ("standardchartered.co.kr",)),
+    (("씨티은행", "한국씨티"), ("citibank.co.kr",)),
+    # 카드
+    (("삼성카드",), ("samsungcard.com",)),
+    (("현대카드",), ("hyundaicard.com",)),
+    (("롯데카드",), ("lottecard.co.kr",)),
+    (("비씨카드", "bc카드"), ("bccard.com",)),
+    # 공공기관
+    (("국세청", "홈택스"), ("nts.go.kr", "hometax.go.kr")),
+    (("정부24", "행정안전부"), ("gov.kr", "mois.go.kr")),
+    (("건강보험공단", "국민건강보험"), ("nhis.or.kr",)),
+    (("국민연금", "국민연금공단"), ("nps.or.kr",)),
+    (("경찰청", "경찰서", "사이버수사대"), ("police.go.kr", "ecrm.police.go.kr")),
+    (("검찰청", "검찰"), ("spo.go.kr",)),
+    (("금융감독원", "금감원"), ("fss.or.kr",)),
+    (("질병관리청",), ("kdca.go.kr",)),
+    (("도로교통공단",), ("koroad.or.kr", "safedriving.or.kr")),
+    (("한국전력", "한전"), ("kepco.co.kr",)),
+    (("법원", "대법원"), ("scourt.go.kr",)),
+    (("국민비서",), ("ips.go.kr",)),
+    (("교통민원24", "이파인"), ("efine.go.kr",)),
+    (("고용노동부", "고용보험"), ("moel.go.kr", "ei.go.kr")),
+    (("예금보험공사",), ("kdic.or.kr",)),
+    # 통신
+    (("skt", "sk텔레콤", "t월드", "tworld"), ("sktelecom.com", "tworld.co.kr", "sk.com")),
+    (("kt", "케이티", "올레"), ("kt.com", "olleh.com")),
+    (("lg유플러스", "lgu+", "유플러스"), ("lguplus.com", "uplus.co.kr")),
+    # 택배
+    (("cj대한통운", "대한통운"), ("cjlogistics.com",)),
+    (("한진택배", "한진"), ("hanjin.com", "hanjin.co.kr")),
+    (("롯데택배", "롯데글로벌로지스"), ("lotteglogis.com",)),
+    (("로젠택배",), ("ilogen.com",)),
+    (("쿠팡", "쿠팡이츠", "로켓배송"), ("coupang.com", "coupangeats.com")),
+    # 포털·플랫폼
+    (("네이버", "naver", "네이버페이"), ("naver.com", "navercorp.com", "pay.naver.com")),
+    (("카카오", "카카오톡", "카카오페이"), ("kakao.com", "kakaopay.com", "kakaocorp.com")),
+    (("구글", "google", "gmail"), ("google.com", "google.co.kr", "youtube.com")),
+    (("애플", "apple", "아이클라우드", "icloud"), ("apple.com", "icloud.com")),
+    (("삼성", "삼성전자", "갤럭시"), ("samsung.com",)),
+    (("lg전자",), ("lge.co.kr", "lg.com")),
+    (("넷플릭스", "netflix"), ("netflix.com",)),
+    (("당근", "당근마켓"), ("daangn.com",)),
+    (("배달의민족", "배민"), ("baemin.com",)),
+    # 쇼핑
+    (("11번가",), ("11st.co.kr",)),
+    (("g마켓", "지마켓"), ("gmarket.co.kr",)),
+    (("옥션",), ("auction.co.kr",)),
+    (("ssg", "쓱", "신세계몰"), ("ssg.com", "shinsegae.com")),
+    (("롯데온", "롯데닷컴"), ("lotteon.com", "lotte.com")),
+    (("무신사",), ("musinsa.com",)),
+    (("인터파크",), ("interpark.com",)),
+    (("알리익스프레스", "알리"), ("aliexpress.com",)),
+    (("테무", "temu"), ("temu.com",)),
+    # 보험
+    (("삼성생명",), ("samsunglife.com",)),
+    (("삼성화재",), ("samsungfire.com",)),
+    (("현대해상",), ("hi.co.kr",)),
+    (("db손해보험", "db손보"), ("idbins.com",)),
+    (("kb손해보험", "kb손보"), ("kbinsure.co.kr",)),
+    (("라이나생명", "라이나"), ("lina.co.kr",)),
+    (("교보생명",), ("kyobo.com",)),
+    (("한화생명",), ("hanwhalife.com",)),
+    (("메리츠화재",), ("meritzfire.com",)),
+    # 증권·거래소
+    (("키움증권",), ("kiwoom.com",)),
+    (("미래에셋",), ("miraeasset.com",)),
+    (("삼성증권",), ("samsungpop.com",)),
+    (("nh투자증권",), ("nhqv.com",)),
+    (("한국투자증권",), ("truefriend.com",)),
+    (("업비트",), ("upbit.com",)),
+    (("빗썸",), ("bithumb.com",)),
+    # 항공·여행
+    (("대한항공",), ("koreanair.com",)),
+    (("아시아나",), ("flyasiana.com",)),
+    (("야놀자",), ("yanolja.com",)),
+    (("여기어때",), ("goodchoice.kr",)),
+]
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", "", s).lower()
+
+
+def official_domains_of(brand: str) -> list[str]:
+    """브랜드 이름(별칭 포함) → 공식 등록 도메인들. 모르면 빈 목록."""
+    q = _norm(brand)
+    if not q:
+        return []
+    for aliases, domains in BRANDS:
+        for a in aliases:
+            na = _norm(a)
+            if q == na or (len(na) >= 2 and na in q) or (len(q) >= 2 and q in na):
+                return list(domains)
+    return []
+
+
+def brand_mentions(text: str) -> list[str]:
+    """본문·제목에 등장하는 표 안의 브랜드들. 두 글자 별칭은 오탐이 많아 세 글자 이상만 대상"""
+    t = _norm(text)
+    found: list[str] = []
+    for aliases, _ in BRANDS:
+        for a in aliases:
+            na = _norm(a)
+            if len(na) >= 3 and na in t:
+                found.append(aliases[0])
+                break
+    return found
+
+
+# ── 주소 도우미 ───────────────────────────────────────────────────────────────
+
+
+def host_of(url: str) -> str | None:
+    m = re.match(r"https?://([^/?#]+)", url.lower())
+    return m.group(1).split(":")[0].strip(".") if m else None
+
+
+def site_of(host_or_url: str) -> str | None:
+    """등록 도메인 (co.kr류는 세 조각). main._site_of와 같은 규칙."""
+    host = host_of(host_or_url) if "://" in host_or_url else host_or_url.lower()
+    if not host:
+        return None
+    parts = host.split(".")
+    if len(parts) <= 2:
+        return host
+    two_level = {"co", "or", "ne", "go", "ac", "re", "pe"}
+    take = 3 if len(parts[-1]) <= 3 and parts[-2] in two_level else 2
+    return ".".join(parts[-take:])
+
+
+def same_site(host: str, official: str) -> bool:
+    h = host.lower().strip(".")
+    o = official.lower().strip(".")
+    return h == o or h.endswith("." + o)
+
+
+# ── 도메인 등록일 (RDAP) ──────────────────────────────────────────────────────
+#
+# rdap.org가 TLD별 레지스트리로 중계. .kr(KRNIC)은 RDAP 미제공 → "모름"
+# 느린 조회라 1.5초 컷, 한 번 본 도메인은 DB 기록 — 재질의 없음
+
+
+def _ensure_age_table(db: sqlite3.Connection) -> None:
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS domain_age("
+        " domain TEXT PRIMARY KEY, registered TEXT, checked TEXT)"
+    )
+
+
+def domain_age_days(site: str, db_path: str) -> tuple[int | None, str]:
+    """(등록 후 경과일, 설명). 모르면 (None, 이유)."""
+    now = datetime.now(timezone.utc)
+    with sqlite3.connect(db_path) as db:
+        _ensure_age_table(db)
+        row = db.execute("SELECT registered FROM domain_age WHERE domain=?", (site,)).fetchone()
+    if row is not None:
+        reg = row[0]
+        if not reg:
+            return None, "등록일을 알 수 없음 (조회 실패 기록)"
+        days = (now - datetime.fromisoformat(reg)).days
+        return days, f"등록일 {reg[:10]} (캐시)"
+
+    registered: str | None = None
+    note = "등록일을 알 수 없음"
+    try:
+        r = requests.get(
+            f"https://rdap.org/domain/{site}", timeout=RDAP_TIMEOUT_S,
+            headers={"Accept": "application/rdap+json", "User-Agent": _MOBILE_UA},
+            allow_redirects=True,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            for ev in data.get("events", []):
+                if ev.get("eventAction") == "registration" and ev.get("eventDate"):
+                    d = ev["eventDate"].replace("Z", "+00:00")
+                    registered = datetime.fromisoformat(d).astimezone(timezone.utc).isoformat()
+                    break
+            if not registered:
+                note = "RDAP 응답에 등록일이 없음"
+        elif r.status_code == 404:
+            note = "RDAP에 없는 도메인 (.kr 등 미지원 TLD이거나 미등록)"
+        else:
+            note = f"RDAP 응답 {r.status_code}"
+    except Exception as e:  # 타임아웃·네트워크 — 조용히 "모름"
+        note = f"RDAP 조회 실패 ({type(e).__name__})"
+
+    with sqlite3.connect(db_path) as db:
+        _ensure_age_table(db)
+        db.execute(
+            "INSERT OR REPLACE INTO domain_age(domain, registered, checked) VALUES(?,?,?)",
+            (site, registered, now.isoformat()),
+        )
+    if registered:
+        return (now - datetime.fromisoformat(registered)).days, f"등록일 {registered[:10]}"
+    return None, note
+
+
+# ── 페이지 읽기·신호 ──────────────────────────────────────────────────────────
+
+
+def _text_of(html_doc: str) -> str:
+    soup = BeautifulSoup(html_doc, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    return re.sub(r"\s+", " ", soup.get_text(" ")).strip()
+
+
+def fetch_chain(url: str, timeout: float = FETCH_TIMEOUT_S) -> dict:
+    """HTTP 리다이렉트는 requests, JS·meta 리다이렉트는 직접 추적 (최대 MAX_REDIRECT_HOPS)
+
+    예전: 한 홉만 추적 → "최종 도착지가 아닌 중간 페이지"를 읽는 문제
+    """
+    chain: list[str] = []
+    cur = url
+    last = None
+    for _ in range(MAX_REDIRECT_HOPS + 1):
+        r = requests.get(cur, timeout=timeout, headers={"User-Agent": _MOBILE_UA}, allow_redirects=True)
+        last = r
+        chain.append(str(r.url))
+        text = _text_of(r.text)
+        if len(text) >= 200:
+            break
+        m = _JS_REDIRECT.search(r.text)
+        if not m:
+            break
+        nxt = next(g for g in m.groups() if g)
+        nxt = urljoin(str(r.url), _html.unescape(nxt).replace("\\/", "/"))
+        if nxt in chain or nxt == cur:
+            break
+        cur = nxt
+    assert last is not None
+    text = _text_of(last.text)
+    return {
+        "final_url": str(last.url),
+        "status": last.status_code,
+        "chain": chain,
+        "html": last.text,
+        "text": text[:MAX_PAGE_CHARS],
+        "text_chars": len(text),
+    }
+
+
+_RRN = re.compile(r"주민\s*(등록)?\s*번호|주민번호|\brrn\b|resident", re.I)
+_CARD = re.compile(r"카드\s*번호|card\s*(number|no)|cvc|cvv", re.I)
+_PHONE = re.compile(r"전화|휴대폰|연락처|phone|tel\b", re.I)
+_ACCOUNT = re.compile(r"계좌\s*번호|account\s*(number|no)", re.I)
+
+
+def page_signals(html_doc: str, final_url: str) -> dict:
+    """JS 미실행에도 HTML 원문에 남는 신호 — 본문이 비어도 사칭 대부분 탐지 가능
+
+    폼(입력 항목·전송처), 외부 스크립트·iframe 호스트, APK 링크, 브랜드 언급
+    """
+    soup = BeautifulSoup(html_doc, "html.parser")
+    host = host_of(final_url) or ""
+    mysite = site_of(host) if host else None
+    title = (soup.title.get_text(" ", strip=True) if soup.title else "")[:200]
+
+    forms = []
+    for f in soup.find_all("form")[:6]:
+        action = f.get("action") or ""
+        action_host = host_of(urljoin(final_url, action)) if action else host
+        fields = []
+        flags = set()
+        for inp in f.find_all(["input", "select", "textarea"])[:20]:
+            t = (inp.get("type") or inp.name or "").lower()
+            label = " ".join(filter(None, [inp.get("name"), inp.get("id"), inp.get("placeholder"), inp.get("autocomplete")]))
+            fields.append(f"{t}:{label[:30]}" if label else t)
+            if t == "password":
+                flags.add("password")
+            if _RRN.search(label):
+                flags.add("rrn")
+            if _CARD.search(label):
+                flags.add("card")
+            if _PHONE.search(label) or t == "tel":
+                flags.add("phone")
+            if _ACCOUNT.search(label):
+                flags.add("account")
+        forms.append({
+            "action_host": action_host,
+            "external_action": bool(action_host and mysite and site_of(action_host) != mysite),
+            "fields": fields[:12],
+            "asks": sorted(flags),
+        })
+
+    def ext_hosts(tag: str, attr: str) -> list[str]:
+        out: list[str] = []
+        for el in soup.find_all(tag):
+            src = el.get(attr)
+            if not src:
+                continue
+            h = host_of(urljoin(final_url, src))
+            if h and mysite and site_of(h) != mysite and h not in out:
+                out.append(h)
+        return out[:8]
+
+    apk_links = []
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+        if re.search(r"\.apk(\?|$)", href, re.I):
+            apk_links.append(urljoin(final_url, href)[:120])
+    for m in re.finditer(r"""https?://[^\s"'<>]+\.apk\b""", html_doc, re.I):
+        if m.group(0)[:120] not in apk_links:
+            apk_links.append(m.group(0)[:120])
+
+    body_text = _text_of(html_doc)
+    mentions = brand_mentions(title + " " + body_text[:6000] + " " + html_doc[:3000])
+    # 브랜드가 언급됐는데 도메인이 그 브랜드 것이 아니면 — 사칭 후보
+    mismatches = []
+    for b in mentions:
+        offs = official_domains_of(b)
+        if offs and host and not any(same_site(host, o) for o in offs):
+            mismatches.append({"brand": b, "official": offs, "actual_host": host})
+
+    meta_refresh = bool(re.search(r'http-equiv=["\']refresh["\']', html_doc, re.I))
+    return {
+        "title": title,
+        "host": host,
+        "text_chars": len(body_text),
+        "js_only": len(body_text) < 200,   # 본문 사실상 비어 있음 — JS 렌더링 페이지
+        "meta_refresh": meta_refresh,
+        "forms": forms,
+        "password_field": any("password" in f["asks"] for f in forms),
+        "asks_rrn": any("rrn" in f["asks"] for f in forms),
+        "asks_card": any("card" in f["asks"] for f in forms),
+        "external_scripts": ext_hosts("script", "src"),
+        "iframes": ext_hosts("iframe", "src"),
+        "apk_links": apk_links[:5],
+        "brand_mentions": mentions,
+        "brand_domain_mismatch": mismatches,
+    }
+
+
+# ── 도구 정의 (Claude에게 보여주는 것) ───────────────────────────────────────
+
+TOOLS = [
+    {
+        "name": "fetch_page",
+        "description": "주소를 열어 리다이렉트(HTTP·JS·meta)를 끝까지 따라간 최종 주소와 본문 텍스트를 돌려준다. "
+                       "본문이 비어 있으면(text_chars가 작으면) JS로 그려지는 페이지다 — page_signals로 HTML 원문을 보라.",
+        "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+    },
+    {
+        "name": "page_signals",
+        "description": "HTML 원문에서 JS 없이도 보이는 신호: 제목, 폼이 무엇을 입력받고 어디로 보내는지(비밀번호·주민번호·카드번호), "
+                       "외부 스크립트·iframe 호스트, APK 다운로드 링크, 브랜드 언급과 도메인 불일치(brand_domain_mismatch). "
+                       "본문이 비어 있을 때, 또는 사칭이 의심될 때 쓴다.",
+        "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+    },
+    {
+        "name": "check_blocklist",
+        "description": "호스트가 악성(피싱·멀웨어) 도메인 목록에 있는지. 하위 도메인까지 본다.",
+        "input_schema": {"type": "object", "properties": {"host": {"type": "string"}}, "required": ["host"]},
+    },
+    {
+        "name": "lookup_cache",
+        "description": "이 사이트(등록 도메인)에 대해 전에 내린 판정 기록. 같은 광고주를 다시 만났을 때 쓴다.",
+        "input_schema": {"type": "object", "properties": {"site": {"type": "string"}}, "required": ["site"]},
+    },
+    {
+        "name": "official_domain_of",
+        "description": "브랜드(은행·공공기관·통신사·택배·쇼핑몰 등)의 공식 도메인. 페이지가 어떤 브랜드를 자처할 때 "
+                       "실제 도메인과 비교해 사칭인지 가린다. 표에 없는 브랜드면 빈 목록.",
+        "input_schema": {"type": "object", "properties": {"brand": {"type": "string"}}, "required": ["brand"]},
+    },
+    {
+        "name": "domain_age",
+        "description": "도메인이 등록된 지 며칠 됐는지 (RDAP). 30일 미만이면 새 도메인 — 사칭·피싱 도메인의 흔한 특징. "
+                       ".kr 도메인은 조회가 안 돼 '모름'이 나온다.",
+        "input_schema": {"type": "object", "properties": {"host": {"type": "string"}}, "required": ["host"]},
+    },
+    {
+        "name": "final_verdict",
+        "description": "최종 판정. 더 볼 것이 없거나 예산이 다 되면 이것을 부른다. evidence는 도구 결과에서 **그대로 옮긴** 문장이어야 한다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "risk": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH"]},
+                "type": {"type": "string", "enum": [
+                    "impersonation", "credentials", "apk", "personal_info", "payment",
+                    "urgency", "investment", "contentfarm", "unverifiable", "none",
+                ]},
+                "reason": {"type": "string", "description": "어르신이 읽을 한 문장"},
+                "advice": {"type": "string", "description": "어르신이 읽을 한 문장"},
+                "evidence": {"type": "string", "description": "도구 결과에서 그대로 옮긴 근거"},
+            },
+            "required": ["risk", "type", "reason", "advice", "evidence"],
+        },
+    },
+]
+
+AGENT_RULES = """\
+
+## 도구 사용 규칙
+첫 메시지에 **미리 모아 둔 것**(페이지 본문·페이지 신호·차단 목록·전 판정·도메인 등록일)이 들어 있다.
+그것으로 충분하면 **도구를 더 쓰지 말고 바로 final_verdict**를 내라 — 평범한 쇼핑몰·기사가 대부분 그렇다.
+더 볼 것이 있을 때만 도구를 쓴다. 어떤 도구를, 몇 개, 어떤 순서로 쓸지는 네가 정한다.
+- 본문이 비어 있으면(text_chars < 200) 끝내지 말고 page_signals를 보라. JS 페이지도 HTML 원문에 폼·브랜드·스크립트 호스트가 남는다.
+- 페이지가 브랜드(은행·기관·택배·쇼핑몰)를 자처하면 official_domain_of로 공식 도메인을 확인하고, 실제 도메인과 다르면 domain_age까지 보라.
+  "공식 도메인이 아님 + 등록 30일 미만"은 사칭의 강한 근거다.
+- 추가 도구는 최대 {max_calls}번이다. 예산이 끝나면 final_verdict만 부를 수 있다 — 그때까지 본 것으로 판정하라.
+- evidence는 도구 결과에 실제로 있는 문장·값을 그대로 옮겨라. 도구 결과에 없는 근거로 고위험을 내면 중위험으로 내려간다.
+- 도구가 '모름'·'실패'를 돌려주면 그것은 사실이 아니라 공백이다. 공백을 위험의 근거로 쓰지 마라. 남은 도구로 판단하라.
+"""
+
+
+# ── 실행 ─────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class Deps:
+    """main.py에서 빌려 오는 것들 — DB 경로, 차단 목록 조회, 판정 기록 조회"""
+    db_path: str
+    blocked_by: Callable[[str], str | None]
+    cache_lookup: Callable[[str], dict | None]
+
+
+@dataclass
+class Run:
+    verdict: dict
+    trace: list[dict] = field(default_factory=list)
+    final_url: str | None = None
+    page_text: str | None = None
+    tool_calls: int = 0
+    llm_calls: int = 0
+
+
+class _Budget:
+    def __init__(self, started: float):
+        self.started = started
+        self.tool_calls = 0
+
+    def left_s(self) -> float:
+        return WALL_BUDGET_S - (time.monotonic() - self.started)
+
+    def exhausted(self) -> bool:
+        return self.tool_calls >= MAX_TOOL_CALLS or self.left_s() <= 0.8
+
+
+def _trim(s: str, n: int = 1500) -> str:
+    return s if len(s) <= n else s[:n] + f"…(+{len(s) - n}자)"
+
+
+def _prefetch(url: str, deps: Deps, budget: "_Budget", run_tool) -> dict:
+    """흔한 도구 다섯 동시 실행 → 첫 질문에 넣을 요약 생성
+
+    - fetch_page(리다이렉트 끝까지) → page_signals(같은 HTML, 추가 요청 없음)
+    - check_blocklist · lookup_cache (SQLite, 즉시)
+    - domain_age (RDAP, 1.5초) — 처음 주소의 도메인. 도착지가 다른 도메인이면 그쪽은
+      **의심스러울 때만**(본문 없음·브랜드 불일치·비밀번호 폼·APK) 한 번 더 조회
+    결과는 run_tool 경유 — trace와 근거 검증(outputs)에 그대로 잔존
+    """
+    host = host_of(url) or ""
+    site = site_of(host) or host
+    deadline = max(1.0, budget.left_s() - 2.0)
+    got: dict[str, str] = {}
+
+    def page():
+        got["fetch"] = run_tool("fetch_page", {"url": url})
+        try:
+            fr = json.loads(got["fetch"])
+        except Exception:
+            return
+        if "error" in fr:
+            return
+        got["signals"] = run_tool("page_signals", {"url": fr.get("final_url") or url})
+        try:
+            sg = json.loads(got["signals"])
+        except Exception:
+            return
+        fsite = site_of(fr.get("final_url") or "") or ""
+        suspicious = sg.get("js_only") or sg.get("brand_domain_mismatch") or sg.get("password_field") or sg.get("apk_links")
+        if fsite and fsite != site and suspicious and budget.left_s() > 2.5:
+            got["age_final"] = run_tool("domain_age", {"host": fsite})
+
+    def fast():
+        got["blocklist"] = run_tool("check_blocklist", {"host": host})
+        got["cache"] = run_tool("lookup_cache", {"site": site})
+
+    def age():
+        got["age"] = run_tool("domain_age", {"host": site})
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = [ex.submit(page), ex.submit(fast), ex.submit(age)]
+        wait(futs, timeout=deadline)
+
+    lines = []
+    for key, label in (("fetch", "fetch_page"), ("signals", "page_signals"), ("blocklist", "check_blocklist"),
+                       ("cache", "lookup_cache"), ("age", "domain_age"), ("age_final", "domain_age(도착지)")):
+        if key in got:
+            lines.append(f"- {label}: {_trim(got[key], 3000 if key == 'fetch' else 1200)}")
+        else:
+            lines.append(f"- {label}: (시간 안에 못 받음)")
+    out = {"summary": "\n".join(lines)}
+    try:
+        fr = json.loads(got.get("fetch", "{}"))
+        out["final_url"] = fr.get("final_url")
+        out["text"] = fr.get("text")
+    except Exception:
+        pass
+    return out
+
+
+def run_agent(client, model: str, criteria: str, url: str, click_url: str | None,
+              deps: Deps, started: float | None = None) -> Run:
+    """도구 루프 — Claude의 final_verdict 호출 또는 예산 소진까지 반복"""
+    started = started if started is not None else time.monotonic()
+    budget = _Budget(started)
+    trace: list[dict] = []
+    outputs: list[str] = []          # 근거 검증용 — 도구가 돌려준 모든 텍스트
+    html_cache: dict[str, str] = {}  # page_signals가 fetch_page의 HTML을 재사용
+    final_url: str | None = None
+    page_text: str | None = None
+    messages: list[dict] = []   # 비어 있으면 아직 미리 모으는 중(phase=pre)
+
+    def record(name: str, args: dict, t0: float, summary: str, result: dict | str) -> str:
+        text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+        outputs.append(text)
+        trace.append({"tool": name, "args": args, "ms": int((time.monotonic() - t0) * 1000), "summary": summary,
+                      "phase": "pre" if not messages else "agent"})
+        return text
+
+    def run_tool(name: str, args: dict) -> str:
+        nonlocal final_url, page_text
+        t0 = time.monotonic()
+        try:
+            if name == "fetch_page":
+                u = args.get("url") or url
+                timeout = max(1.0, min(FETCH_TIMEOUT_S, budget.left_s() - 1.5))
+                r = fetch_chain(u, timeout=timeout)
+                html_cache[u] = r["html"]
+                html_cache[r["final_url"]] = r["html"]
+                final_url = final_url or r["final_url"]
+                page_text = page_text or r["text"]
+                out = {k: v for k, v in r.items() if k != "html"}
+                return record(name, args, t0, f"{r['status']} {r['text_chars']}자 hops={len(r['chain'])}", out)
+            if name == "page_signals":
+                u = args.get("url") or final_url or url
+                doc = html_cache.get(u)
+                fu = u
+                if doc is None:
+                    timeout = max(1.0, min(SIGNAL_FETCH_TIMEOUT_S, budget.left_s() - 1.5))
+                    r = fetch_chain(u, timeout=timeout)
+                    doc, fu = r["html"], r["final_url"]
+                    html_cache[u] = doc
+                    final_url = final_url or fu
+                else:
+                    fu = final_url if (final_url and html_cache.get(final_url) is doc) else u
+                sig = page_signals(doc, fu)
+                return record(name, args, t0, f"폼{len(sig['forms'])} 브랜드{sig['brand_mentions']} 불일치{len(sig['brand_domain_mismatch'])}", sig)
+            if name == "check_blocklist":
+                h = args.get("host", "")
+                src = deps.blocked_by(f"https://{h}/")
+                return record(name, args, t0, src or "없음", {"host": h, "listed": bool(src), "list": src})
+            if name == "lookup_cache":
+                s = site_of(args.get("site", "")) or args.get("site", "")
+                prev = deps.cache_lookup(s)
+                return record(name, args, t0, prev["risk"] if prev else "기록 없음", {"site": s, "previous": prev})
+            if name == "official_domain_of":
+                b = args.get("brand", "")
+                offs = official_domains_of(b)
+                return record(name, args, t0, ",".join(offs) or "표에 없음", {"brand": b, "official_domains": offs, "known": bool(offs)})
+            if name == "domain_age":
+                s = site_of(args.get("host", "")) or args.get("host", "")
+                days, note = domain_age_days(s, deps.db_path)
+                out = {"domain": s, "age_days": days, "young": (days is not None and days < YOUNG_DOMAIN_DAYS), "note": note}
+                return record(name, args, t0, f"{days}일" if days is not None else note, out)
+            return record(name, args, t0, "모르는 도구", {"error": f"unknown tool {name}"})
+        except Exception as e:
+            return record(name, args, t0, f"실패 {type(e).__name__}", {"error": f"{type(e).__name__}: {str(e)[:120]}"})
+
+    # ── 미리 모으기 — 서로 독립인 것들을 **동시에** 수집 (최대 ~3.5초)
+    # 예전: 읽기 → 묻기 → 도구 → 묻기 직렬 → Claude 왕복(2~4초) 두세 번 누적
+    # 흔한 도구 결과를 첫 질문에 포함 → 대부분 **왕복 한 번**으로 종료
+    pre = _prefetch(url, deps, budget, run_tool)
+    final_url = final_url or pre.get("final_url")
+    page_text = page_text or pre.get("text")
+
+    system = criteria + AGENT_RULES.format(max_calls=MAX_TOOL_CALLS)
+    first = f"광고를 눌러 도착한 주소: {url}"
+    if click_url and click_url != url:
+        first += f"\n누른 광고의 링크: {click_url}"
+    first += "\n\n## 미리 모아 둔 것\n" + pre["summary"]
+    first += "\n\n충분하면 바로 final_verdict. 더 봐야 할 것이 있을 때만 도구를 써라."
+    messages.append({"role": "user", "content": first})
+    # 시스템 프롬프트·도구 정의는 요청마다 동일 — 캐시로 호출마다 앞부분 처리 시간 절감
+    system_blocks = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+    tools = [dict(t) for t in TOOLS]
+    tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
+
+    verdict: dict | None = None
+    llm_calls = 0
+    for _ in range(MAX_TOOL_CALLS + 2):
+        force_final = budget.exhausted()
+        tool_choice = {"type": "tool", "name": "final_verdict"} if force_final else {"type": "any"}
+        try:
+            resp = client.messages.create(
+                model=model, max_tokens=MAX_TOKENS, system=system_blocks, tools=tools,
+                tool_choice=tool_choice, messages=messages,
+                timeout=max(3.0, budget.left_s() + 2.0),
+            )
+        except Exception as e:
+            log.warning(f"에이전트 LLM 실패: {type(e).__name__}: {e}")
+            break
+        llm_calls += 1
+        uses = [b for b in resp.content if getattr(b, "type", "") == "tool_use"]
+        if not uses:
+            break
+        messages.append({"role": "assistant", "content": resp.content})
+        results = []
+        for b in uses:
+            if b.name == "final_verdict":
+                verdict = dict(b.input)
+                break
+            budget.tool_calls += 1
+            out = run_tool(b.name, dict(b.input))
+            results.append({"type": "tool_result", "tool_use_id": b.id, "content": _trim(out, 3500)})
+        if verdict is not None:
+            break
+        messages.append({"role": "user", "content": results})
+
+    if verdict is None:
+        verdict = {
+            "risk": "UNKNOWN", "type": "unverifiable",
+            "reason": "안전한지 확인하지 못했습니다.", "advice": "잘 모르겠으면 돌아가세요.", "evidence": "",
+        }
+    verdict = _ground(verdict, outputs)
+    run = Run(verdict=verdict, trace=trace, final_url=final_url, page_text=page_text,
+              tool_calls=budget.tool_calls, llm_calls=llm_calls)
+    log.info(
+        f"agent {url[:70]} -> {verdict['risk']}/{verdict.get('type')} "
+        f"tools={[t['tool'] for t in trace]} llm={llm_calls} {time.monotonic() - started:.1f}s"
+    )
+    return run
+
+
+def _ground(v: dict, outputs: list[str]) -> dict:
+    """고위험의 근거는 도구 결과 어딘가에 실재 필수. 없으면 중위험으로 강등
+
+    예전 _verify: "페이지 본문"만 확인 → "도메인이 2일 전 등록"처럼 도구가 알려준 근거는
+    미인정·강등. 이제는 도구가 돌려준 모든 텍스트가 근거의 출처
+    """
+    v = {"risk": v.get("risk", "UNKNOWN"), "type": v.get("type") or "none",
+         "reason": v.get("reason", ""), "advice": v.get("advice", ""), "evidence": v.get("evidence", "")}
+    if v["risk"] == "LOW":
+        v["type"] = "none"
+    if v["risk"] != "HIGH":
+        return v
+    ev = re.sub(r"\s+", " ", v["evidence"]).strip()
+    hay = re.sub(r"\s+", " ", " ".join(outputs))
+    # 통째로 있으면 통과. 길면(여러 도구의 근거를 한 문장으로 모은 경우) 숫자·도메인 같은
+    # 핵심 토큰 전부가 도구 결과에 있으면 통과 — "kb-star.top은 2일 전 등록, 공식은 kbstar.com"
+    if ev and (ev in hay or _tokens_grounded(ev, hay)):
+        return v
+    log.info("고위험인데 근거가 도구 결과에 없다 -> MEDIUM으로 내림")
+    return {**v, "risk": "MEDIUM"}
+
+
+def _tokens_grounded(ev: str, hay: str) -> bool:
+    toks = re.findall(r"[a-z0-9][a-z0-9.\-]{3,}|\d+", ev.lower())
+    toks = [t for t in toks if len(t) >= 2]
+    if not toks:
+        return False
+    low = hay.lower()
+    return all(t in low for t in toks)

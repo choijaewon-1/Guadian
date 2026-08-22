@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  00 · 서비스 소개 (피그마 1084:9). 앱 첫 실행 시 화면.
+  피그마 값: 로고 줄(41×42 + 워드마크 20) y=120 · 제목 28 Bold/132% y=216 ·
+  부제 16/150% #525C6E y=348 · 기능 카드 #F5F7FA r16 · 안쪽 20 · 아이콘 타일 40 · 줄 사이 20 ·
+  CTA 56 y=700 · 그 아래 "이미 계정이 있어요" 15 Medium #525C6E.
+  세로 위치는 폰마다 다르므로 절대 y 대신 위 간격(64·54·20·32)만 반영, CTA는 바닥 고정
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_screen"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="20dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 로고 줄: 방패 41×42 + 워드마크 (색은 IntroActivity가 SpannableString으로) -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="40dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="41dp"
+                    android:layout_height="42dp"
+                    android:contentDescription="GuADian"
+                    android:src="@drawable/ic_logo" />
+
+                <TextView
+                    android:id="@+id/text_wordmark"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="0.01"
+                    android:text="GuADian"
+                    android:textColor="@color/ink"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 피그마 00 제목: 28 Bold · 행간 132% · 자간 -1.5% -->
+            <TextView
+                style="@style/TitleBig"
+                android:layout_width="match_parent"
+                android:layout_marginTop="40dp"
+                android:lineHeight="37sp"
+                android:text="광고에서 시작되는\n디지털 피해,\n가족이 함께 예방해요"
+                android:textSize="28sp" />
+
+            <TextView
+                style="@style/TitleSub"
+                android:layout_marginTop="20dp"
+                android:text="가디안이 위험한 광고를 먼저 알려주고,\n필요할 때 가족에게 바로 연결해 드려요." />
+
+            <!-- 기능 세 줄이 들어가는 카드 (#F5F7FA r16 · 안쪽 20). 줄: IntroActivity에서 생성 -->
+            <LinearLayout
+                android:id="@+id/list_features"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical"
+                android:padding="20dp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <Button
+        android:id="@+id/btn_start"
+        style="@style/BigButton"
+        android:layout_marginTop="16dp"
+        android:text="안심폰 시작하기" />
+
+    <!-- 피그마 00: CTA 아래 20 · 15 Medium #525C6E 가운데 -->
+    <TextView
+        android:id="@+id/btn_login"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:fontFamily="@font/noto_sans_kr_medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:letterSpacing="-0.015"
+        android:padding="8dp"
+        android:text="이미 계정이 있어요"
+        android:textColor="@color/ink_soft"
+        android:textSize="15sp" />
+</LinearLayout>
