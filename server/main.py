@@ -53,7 +53,9 @@ MAX_PAGE_CHARS = 4000
 # 서버 재시작에 사라지는 메모리 캐시. 오래 남기는 DB는 추후 추가
 _cache: dict[str, dict] = {}
 
-client = anthropic.Anthropic()  # ANTHROPIC_API_KEY 환경변수 사용
+# ANTHROPIC_API_KEY 환경변수 사용. SDK 재시도 0 — 기본 2회에 긴 시한이 겹치면 13초까지 늘어남(실측 2026-08-23).
+# 재시도는 judge_agent가 하드 리밋까지 남은 시간을 보고 한 번만(LLM_RETRY_MIN_LEFT_S)
+client = anthropic.Anthropic(max_retries=0)   # 재시도는 judge_agent.run_agent가 남은 시간 보고 직접
 
 KST = timezone(timedelta(hours=9))
 
@@ -99,8 +101,16 @@ DB_PATH = os.environ.get(
 )
 
 
+_schema_ready = False
+
+
 def _db() -> sqlite3.Connection:
+    """연결. 스키마 확인(CREATE·PRAGMA·ALTER)은 프로세스당 한 번 — 예전엔 연결마다 실행.
+    Azure의 /home은 네트워크 디스크라 불필요한 왕복이 곧 지연"""
+    global _schema_ready
     conn = sqlite3.connect(DB_PATH)
+    if _schema_ready:
+        return conn
     conn.execute(
         "CREATE TABLE IF NOT EXISTS judgments("
         " id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -126,6 +136,7 @@ def _db() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS blocklist("
         " domain TEXT PRIMARY KEY, source TEXT, at TEXT)"
     )
+    _schema_ready = True
     return conn
 
 
@@ -179,11 +190,20 @@ def refresh_blocklist() -> None:
     threading.Thread(target=_do_refresh, daemon=True).start()
 
 
+_sources_have: set | None = None   # DB에 든 목록 이름 — 프로세스당 한 번 읽고 갱신 때 교체
+
+
 def _sources_match() -> bool:
-    """DB에 든 목록과 현재 사용 목록의 일치 여부"""
-    with _db() as db:
-        have = {r[0] for r in db.execute("SELECT DISTINCT source FROM blocklist")}
-    return have == {name for name, _ in BLOCKLISTS}
+    """DB에 든 목록과 현재 사용 목록의 일치 여부
+
+    예전엔 요청마다 `SELECT DISTINCT source` — 26만 행 전체 스캔, 네트워크 디스크(/home)라 초 단위
+    (실측 2026-08-24: 판정 경로 앞단에 안 보이는 ~3초). 메모리에 들고 갱신 완료 때만 교체
+    """
+    global _sources_have
+    if _sources_have is None:
+        with _db() as db:
+            _sources_have = {r[0] for r in db.execute("SELECT DISTINCT source FROM blocklist")}
+    return _sources_have == {name for name, _ in BLOCKLISTS}
 
 
 def _do_refresh() -> None:
@@ -223,6 +243,8 @@ def _fetch_blocklist() -> int:
             "INSERT OR IGNORE INTO blocklist(domain, source, at) VALUES(?,?,?)",
             [(d, src, now) for d, src in fetched],
         )
+    global _sources_have
+    _sources_have = {src for _, src in fetched}
     n = blocklist_count()
     log.info(f"blocklist 갱신 완료 {n}개")
     return n
@@ -340,6 +362,14 @@ MODEL = os.environ.get("JUDGE_MODEL", "claude-haiku-4-5")
 # 판정 에이전트(judge_agent.py) — Claude가 도구를 골라 쓰며 판정. 끄면 예전 1회 판정으로 동작
 # 예전 길은 비교·비상용으로 보존 (JUDGE_AGENT=0)
 USE_AGENT = os.environ.get("JUDGE_AGENT", "1") != "0"
+# 왕복 1회 고정 — 도구 루프 없이 미리 모은 것만으로 판정(judge_agent.ONESHOT_RULES). 기본 켬.
+# eval 42건(2026-08-24, 캐시 없이): 에이전트 32/42·중앙값 4.4s·p90 7.7s ↔ 왕복 1회 33/42·3.8s·5.7s.
+# 에이전트 모드는 JUDGE_ONESHOT=0 — 비교·비상용
+USE_ONESHOT = os.environ.get("JUDGE_ONESHOT", "1") != "0"
+# Claude 호출 스트리밍(저위험 선행 통보). 실측(2026-08-23 Azure): 스트리밍 호출이 간헐적으로 헤더도 못 받고
+# 타임아웃 → 판정 UNKNOWN. 원인(아웃바운드 연결) 확인 전까지 기본 끔 — 응답 형식(NDJSON)은 그대로,
+# early 줄만 안 나감. 켜면 실패 시 일반 호출로 자동 대체(judge_agent._ask)
+USE_LLM_STREAM = os.environ.get("JUDGE_LLM_STREAM", "0") != "0"
 
 # ── 판정 기준 — 팀이 정한 것. 여기가 이 서버의 본체다 ─────────────────────────
 
@@ -449,6 +479,12 @@ class JudgeIn(BaseModel):
     # 누른 광고의 href (트래커 주소). url은 리다이렉트가 끝난 도착지라 광고 식별번호
     # 없음 — 여기서 식별키를 뽑아 판정과 함께 저장해야 이후 같은 광고 식별 가능
     click_url: str | None = None
+    # 캐시(광고 식별키·광고주 사이트) 건너뛰고 새로 판정. eval.py --fresh 전용 — 소요 시간 측정은
+    # 캐시 적중이면 무의미. 차단 목록은 그대로 적용(그것도 판정의 일부)
+    fresh: bool = False
+    # NDJSON 스트리밍 응답. 한 줄씩: 저위험이 확정되는 즉시 {"early":true,"risk":"LOW","site":…} →
+    # 마지막 줄 JudgeOut. 앱은 첫 줄에서 쉴드를 걷고 둘째 줄로 기록·캐시. 빠른 길·실패는 마지막 줄만
+    stream: bool = False
 
 
 class PeekIn(BaseModel):
@@ -464,6 +500,9 @@ class JudgeOut(BaseModel):
     # 판정이 붙은 사이트 = 최종 도착지의 등록 도메인. 앱이 사전 표시(테두리 색)를
     # 이 열쇠로 기억해야 같은 광고주의 다른 광고 식별 가능
     site: str | None = None
+    # 서버가 실제로 도착한 등록 도메인 — 공용 호스팅(imweb.me·cafe24.com)이어도 채움. 앱이 "클릭 즉시
+    # 요청"의 답과 폰의 도착지를 대조하는 데만 씀(site는 공용이면 비어 대조 불가 → 재요청·이중 비용)
+    at: str | None = None
 
 
 @app.on_event("startup")
@@ -498,6 +537,8 @@ def health():
     return {
         "ok": True,
         "model": MODEL,
+        "mode": "oneshot" if USE_ONESHOT else ("agent" if USE_AGENT else "single"),
+        "llm_stream": USE_LLM_STREAM,
         "push": _sa_path() is not None,
         "blocklist": blocklist_count(),
     }
@@ -586,7 +627,45 @@ def notify(body: NotifyIn) -> dict:
 
 
 @app.post("/judge")
-def judge(body: JudgeIn) -> JudgeOut:
+def judge(body: JudgeIn):
+    if not body.stream:
+        return _judge(body)
+
+    # 스트리밍 — 판정은 작업 스레드, 이 생성기는 줄이 생길 때마다 흘려보냄
+    import json as _json
+    import queue
+    q: "queue.Queue[dict | None]" = queue.Queue()
+
+    def on_early(risk: str, final_url: str | None) -> None:
+        if risk == "LOW":   # 중·고위험은 reason까지 있어야 화면에 쓸 수 있음 — 먼저 보낼 이유 없음
+            at = _site_of(final_url) if final_url else None
+            q.put({"early": True, "risk": risk, "site": _shareable(at), "at": at})
+
+    def work() -> None:
+        try:
+            q.put(dict(_judge(body, on_early=on_early)))
+        except Exception as e:
+            log.warning(f"judge(stream) 실패: {type(e).__name__}: {e}")
+            q.put({"risk": "UNKNOWN", "type": "unverifiable", "reason": "안전한지 확인하지 못했습니다.",
+                   "advice": "잘 모르겠으면 돌아가세요.", "site": None})
+        finally:
+            q.put(None)
+
+    threading.Thread(target=work, name="judge-stream", daemon=True).start()
+
+    def lines():
+        while True:
+            item = q.get()
+            if item is None:
+                return
+            yield _json.dumps(item, ensure_ascii=False) + "\n"
+
+    from fastapi.responses import StreamingResponse
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def _judge(body: JudgeIn, on_early=None) -> JudgeOut:
     started = time.monotonic()
     site = _site_of(body.url)
 
@@ -614,7 +693,7 @@ def judge(body: JudgeIn) -> JudgeOut:
     # 빠른 길 1 — 광고 식별키. 같은 광고의 이전 클릭 판정이 있으면 그대로 사용
     # 트래커 주소는 클릭마다 문자열이 달라도 식별키가 같아 여기서 적중
     key = _ad_key(body.click_url) if body.click_url else _ad_key(body.url)
-    if key:
+    if key and not body.fresh:
         with _db() as db:
             row = db.execute(
                 "SELECT risk, reason, advice, evidence, site, type FROM judgments"
@@ -632,6 +711,8 @@ def judge(body: JudgeIn) -> JudgeOut:
     # **겉 도메인**은 파라미터 없는 직링크일 때만 — 트래커를 매체 도메인으로 조회하면
     # 매체 사이트의 판정을 엉뚱하게 상속
     adv = _shareable(_adurl_site(body.url) or (None if key else _advertiser_site(body.url)))
+    if body.fresh:
+        adv = None
     if adv and adv not in _cache:
         with _db() as db:
             # **"확인 불가"는 캐시하지 않음** — 판정이 아니라 판정을 못 했다는 기록.
@@ -657,7 +738,7 @@ def judge(body: JudgeIn) -> JudgeOut:
         return JudgeOut(**v, site=adv)
 
     if USE_AGENT:
-        return _judge_with_agent(body, site, key, started)
+        return _judge_with_agent(body, site, key, started, on_early)
 
     page_text, final_url = _fetch(body.url)
 
@@ -712,17 +793,20 @@ def _cache_lookup(site: str) -> dict | None:
     return {"risk": row[0], "type": row[1] or "none", "reason": row[2], "at": row[3]} if row else None
 
 
-def _judge_with_agent(body: JudgeIn, site: str | None, key: str | None, started: float) -> JudgeOut:
+def _judge_with_agent(body: JudgeIn, site: str | None, key: str | None, started: float,
+                      on_early=None) -> JudgeOut:
     """빠른 길(차단 목록·캐시)을 지나온 요청을 에이전트에 위임
 
     페이지 읽기는 에이전트 담당 — 여기서는 읽지 않음. 예산(벽시계)은 요청
     수신 시각부터 계산 — 빠른 길에 쓴 시간도 폰의 대기 시간
     """
+    pre_ms = int((time.monotonic() - started) * 1000)   # 빠른 길(차단 목록·캐시 조회)에 쓴 시간
     run = judge_agent.run_agent(
         client, MODEL, CRITERIA, body.url, body.click_url,
         judge_agent.Deps(db_path=DB_PATH, blocked_by=blocked_by, cache_lookup=_cache_lookup),
-        started=started,
+        started=started, oneshot=USE_ONESHOT, on_early=on_early if USE_LLM_STREAM else None,
     )
+    run.trace.insert(0, {"tool": "fastpath", "args": {}, "ms": pre_ms, "summary": "차단 목록·캐시 조회", "phase": "pre"})
     verdict = _fill_type(run.verdict)
     final_site = _shareable(_site_of(run.final_url) if run.final_url else None)
     store_site = _shareable(final_site or (None if _ad_key(body.url) else site))
@@ -731,11 +815,12 @@ def _judge_with_agent(body: JudgeIn, site: str | None, key: str | None, started:
     _remember(body.url, store_site, verdict, cached=False, took=time.monotonic() - started,
               ad_key=key, trace=run.trace)
     log.info(
-        f"judge(agent) {body.url[:80]} -> {verdict['risk']} "
+        f"judge({'oneshot' if USE_ONESHOT else 'agent'}) {body.url[:80]} -> {verdict['risk']} "
         f"({time.monotonic() - started:.1f}s, tools={run.tool_calls}, llm={run.llm_calls})"
     )
     return JudgeOut(risk=verdict["risk"], type=verdict.get("type", "none"),
-                    reason=verdict["reason"], advice=verdict["advice"], site=store_site)
+                    reason=verdict["reason"], advice=verdict["advice"], site=store_site,
+                    at=_site_of(run.final_url) if run.final_url else None)
 
 
 # 광고망 자기 도메인 — 광고주가 아니므로 조회 열쇠 불가
@@ -904,7 +989,7 @@ def _prejudge_run(target: str, site: str) -> None:
         run = judge_agent.run_agent(
             client, MODEL, CRITERIA, target, None,
             judge_agent.Deps(db_path=DB_PATH, blocked_by=blocked_by, cache_lookup=_cache_lookup),
-            started=started,
+            started=started, oneshot=USE_ONESHOT,
         )
         verdict = _fill_type(run.verdict)
         store_site = _shareable(_site_of(run.final_url) if run.final_url else site)
@@ -957,7 +1042,8 @@ def recent():
         try:
             import json
             steps = json.loads(trace)
-            return " → ".join(f"{t['tool']}({t.get('summary', '')})" for t in steps)
+            # ms 포함 — 어느 단계가 느린지 로그 없이 확인 (SQLite·페이지·Claude)
+            return " → ".join(f"{t['tool']}({t.get('summary', '')}, {t.get('ms', 0)}ms)" for t in steps)
         except Exception:
             return ""
 
@@ -1145,6 +1231,9 @@ SHARED_SITES = {
     "cafe24.com", "modoo.at", "imweb.me", "notion.site", "linktr.ee",
     "google.com", "youtube.com", "facebook.com", "instagram.com",
     "x.com", "twitter.com", "11st.co.kr", "gmarket.co.kr", "auction.co.kr",
+    # 분양 랜딩페이지 호스팅 — 광고주마다 경로만 다름. 한 캠페인(경찰청 언급)의 판정이
+    # 다른 캠페인(아파트 분양)에 붙은 실측(2026-08-23 eval)
+    "mapy.co.kr",
 }
 
 
