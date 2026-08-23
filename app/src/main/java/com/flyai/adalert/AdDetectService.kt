@@ -1,12 +1,14 @@
 package com.flyai.adalert
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
@@ -22,7 +24,9 @@ import android.os.Vibrator
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -34,6 +38,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlin.math.hypot
 
 /**
  * 화면에 이미 표시된 공식 광고 표기를 읽어 사용자에게 광고임을 알려주는 접근성 서비스.
@@ -203,6 +208,25 @@ class AdDetectService : AccessibilityService() {
          * 터치가 소리 없이 들어가지면, 왜 이번엔 안 물어봤는지 알 길이 없음 (실측 지적).
          */
         const val NOTICE_MS = 4_000L
+
+        /**
+         * 쓸어넘김 재생 시간의 하한·상한. 사용자가 손가락을 댄 시간을 그대로 쓰되,
+         * 너무 짧으면 플링으로 오인돼 화면이 튀고 너무 길면 손을 뗀 뒤에도 한참 움직인다.
+         */
+        const val REPLAY_MIN_MS = 80L
+        const val REPLAY_MAX_MS = 400L
+
+        /** 재생이 끝나고 가드를 다시 붙이기까지의 여유. 재생 도중에 붙으면 그것마저 먹는다 */
+        const val REPLAY_GAP_MS = 120L
+
+        /**
+         * 가드를 걷고 나서 재생을 쏘기까지의 대기.
+         *
+         * [WindowManager.removeView]는 **요청만 걸고 바로 리턴**한다. 창이 실제로 사라지는 것은
+         * 다음 트랜잭션 — 곧바로 쏘면 아직 살아 있는 그 가드가 재생을 그대로 다시 먹어
+         * 화면이 1px도 움직이지 않는다(실기기 확인). 창이 걷힐 한 프레임을 기다린다.
+         */
+        const val REPLAY_WAIT_MS = 32L
 
         /**
          * 마크 메모(같은 좌표면 href·색 재사용)를 이 시간마다 강제 재계산.
@@ -1908,6 +1932,17 @@ class AdDetectService : AccessibilityService() {
     private var passIdx = -1
     private var passAt = 0L
 
+    /** 탭과 쓸어넘김을 가르는 거리. 기기 밀도마다 달라 [ViewConfiguration]에서 받는다 */
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+
+    /** 가드 위에서 시작한 터치의 시작점(화면 좌표)과 쓸어넘김 여부 */
+    private var guardDownX = 0f
+    private var guardDownY = 0f
+    private var guardDragged = false
+
+    /** 이 시각까지는 가드를 붙이지 않는다 — 재생 중인 제스처가 다시 걸리지 않도록 */
+    private var replayUntil = 0L
+
     /**
      * 이미 "주의"·"위험"으로 판정된 광고는 **들어가기 전에** 클릭 처리.
      *
@@ -1933,7 +1968,8 @@ class AdDetectService : AccessibilityService() {
             // **투터치 설정**(어르신 폰 내 정보 · 기본 켜짐)이 켜져 있을 때 첫 터치를
             // 가로채고, 해제하면 테두리로 알려주기만 함.
             val guarded = mark == "HIGH" || twoTouch
-            val want = guarded && !passed
+            // 쓸어넘김을 재생하는 동안에는 붙이지 않음 — 재생한 제스처가 이 가드에 걸린다
+            val want = guarded && !passed && now >= replayUntil
             val old = guards[i]
             if (!want) {
                 if (old != null) {
@@ -1944,7 +1980,7 @@ class AdDetectService : AccessibilityService() {
             }
             if (old == null) {
                 val v = View(this)
-                v.setOnClickListener { onGuardTap(v) }
+                v.setOnTouchListener { view, e -> onGuardTouch(view, e) }
                 runCatching { windowManager.addView(v, guardParams(regions[i])) }
                     .onSuccess { guards[i] = v }
             } else {
@@ -2131,11 +2167,98 @@ class AdDetectService : AccessibilityService() {
         handler.postDelayed(expirePass, NOTICE_MS)
         setTwoTapHint(passIdx, true)
         // 가드를 곧바로 걷어 다음 터치가 광고로 들어가게 함
+        dropGuard(v)
+    }
+
+    /** 가드 하나만 걷음. [removeGuards]와 달리 통과 허락([revokePass])은 건드리지 않는다 */
+    private fun dropGuard(v: View) {
         guards.entries.firstOrNull { it.value === v }?.let {
             guards.remove(it.key)
             runCatching { windowManager.removeView(v) }
         }
     }
+
+    /**
+     * 가드 위의 터치 하나. **누르면 막고, 쓸어넘기면 흘려보낸다.**
+     *
+     * 창 하나가 ACTION_DOWN을 받으면 그 제스처는 끝까지 그 창의 것이다. 도중에 창을 없애도
+     * 밑의 앱으로 넘어가지 않고 그냥 취소된다 — 그래서 "탭만 소비하고 스크롤은 통과"가
+     * 안드로이드에서 그대로는 안 된다. 쓸어넘김으로 판명되면 손을 뗀 시점에 같은 궤적을
+     * [replaySwipe]로 다시 그려 준다.
+     *
+     * 광고가 화면의 절반을 넘는 경우가 흔해(실측 56%), 이게 없으면 그 화면에서는
+     * 스크롤 자체가 불가능하다.
+     */
+    @Suppress("ClickableViewAccessibility")
+    private fun onGuardTouch(v: View, e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                guardDownX = e.rawX
+                guardDownY = e.rawY
+                guardDragged = false
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (!guardDragged &&
+                    hypot(e.rawX - guardDownX, e.rawY - guardDownY) > touchSlop
+                ) guardDragged = true
+
+            MotionEvent.ACTION_UP -> if (guardDragged) replaySwipe(v, e) else onGuardTap(v)
+        }
+        return true
+    }
+
+    /**
+     * 가드가 먹은 쓸어넘김을 손을 뗀 뒤 같은 궤적으로 다시 그린다.
+     *
+     * 관성(플링)은 재현되지 않는다 — 재생은 등속 드래그라서 손을 뗀 자리에서 멈춘다.
+     * 스크롤이 아예 안 되던 것보다는 낫다는 판단.
+     */
+    private fun replaySwipe(v: View, e: MotionEvent) {
+        val ms = (e.eventTime - e.downTime).coerceIn(REPLAY_MIN_MS, REPLAY_MAX_MS)
+        // 가드부터 걷는다. 남겨 두면 재생한 제스처를 이 가드가 그대로 다시 먹는다
+        dropGuard(v)
+        // [MotionEvent]는 시스템이 회수해 재사용 — [REPLAY_WAIT_MS] 뒤에 읽으면 다른 터치의
+        // 좌표가 들어 있다. 지금 꺼내 둔다.
+        val fromX = guardDownX
+        val fromY = guardDownY
+        val toX = e.rawX
+        val toY = e.rawY
+        // 기다리는 동안에도 가드가 붙으면 안 된다 — 대기까지 포함해서 막는다
+        replayUntil = SystemClock.uptimeMillis() + REPLAY_WAIT_MS + ms + REPLAY_GAP_MS
+        handler.postDelayed({ replayNow(fromX, fromY, toX, toY, ms) }, REPLAY_WAIT_MS)
+    }
+
+    /** 가드 창이 실제로 걷힌 뒤 실행되는 재생 본체. [replaySwipe] 참조 */
+    private fun replayNow(fromX: Float, fromY: Float, toX: Float, toY: Float, ms: Long) {
+        val path = Path().apply {
+            moveTo(clampX(fromX), clampY(fromY))
+            lineTo(clampX(toX), clampY(toY))
+        }
+        val ok = runCatching {
+            dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, ms))
+                    .build(),
+                null, null
+            )
+        }.getOrDefault(false)
+        Log.i(TAG, "쓸어넘김 재생 ${if (ok) "성공" else "실패"} ${ms}ms")
+    }
+
+    /**
+     * 재생 좌표를 화면 안으로 민다. 점이 하나라도 화면 밖이면 [dispatchGesture]가 제스처를
+     * 통째로 거부해("재생 실패") 스크롤이 날아간다.
+     *
+     * 손가락은 화면 밖 좌표를 만들지 못하니 평소에는 걸리지 않는다. 화면 경계에 붙은 광고와
+     * 접근성 도구가 넣는 합성 제스처를 위한 방어 — 검증 중 합성 입력으로 실제로 터뜨렸다.
+     */
+    private fun clampX(x: Float) =
+        x.coerceIn(0f, (if (screenRect.width() > 0) screenRect.right
+        else resources.displayMetrics.widthPixels) - 1f)
+
+    private fun clampY(y: Float) =
+        y.coerceIn(0f, (if (screenRect.height() > 0) screenRect.bottom
+        else resources.displayMetrics.heightPixels) - 1f)
 
     private fun removeGuards() {
         guards.values.forEach { runCatching { windowManager.removeView(it) } }
