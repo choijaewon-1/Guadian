@@ -60,6 +60,12 @@ data class Verdict(
      */
     val site: String? = null,
     /**
+     * 서버가 실제로 도착한 등록 도메인. [site]와 달리 공용 호스팅(imweb.me 등)이어도 채워짐.
+     * 용도는 하나 — 클릭 즉시 보낸 요청의 답이 폰이 도착한 곳의 판정인지 대조([AdDetectService.ClickJudge]).
+     * 캐시·사전 표시 열쇠로는 쓰지 않음(공용 호스팅을 열쇠로 쓰면 남의 판정을 상속)
+     */
+    val at: String? = null,
+    /**
      * 이 등급의 원인 — 사칭·개인정보 요구·투자 권유 같은 **유형**.
      * 어르신 화면에는 미사용(읽을 것은 [reason] 한 문장이면 충분).
      * 보호자 기록에서 "무슨 일이었는지"를 한눈에 보여주는 용도.
@@ -74,9 +80,13 @@ interface Judge {
      * @param clickUrl **누른 광고의 href** (트래커 주소). [url]은 리다이렉트가 끝난 도착지라
      *   트래커의 광고 식별번호 없음 — 서버가 "이 광고 = 이 판정" 매핑을 남기려면
      *   클릭 순간의 주소가 따로 필요. 없으면 null.
+     * @param onEarly **저위험 선행 통보.** 서버가 등급을 확정하는 즉시(설명 문장을 다 쓰기 전) 한 번 호출 —
+     *   [Verdict.risk]는 [Risk.LOW], [Verdict.site]는 서버가 따라간 도착 사이트, 문장은 비어 있음.
+     *   저위험은 쉴드를 걷는 것이 전부라 문장을 기다릴 이유가 없음(1~2초). 이어서 [done]이 반드시 옴.
+     *   중·고위험·캐시·실패에는 오지 않음. null이면 통보 없음. **메인 스레드에서** 호출
      * @param done 판정 완료 시 호출. **메인 스레드에서** 호출 필수
      */
-    fun judge(url: String, clickUrl: String? = null, done: (Verdict) -> Unit)
+    fun judge(url: String, clickUrl: String? = null, onEarly: ((Verdict) -> Unit)? = null, done: (Verdict) -> Unit)
 }
 
 /**
@@ -111,11 +121,16 @@ class StubJudge : Judge {
         "hear.com" to Risk.MEDIUM,
     )
 
-    override fun judge(url: String, clickUrl: String?, done: (Verdict) -> Unit) {
+    override fun judge(url: String, clickUrl: String?, onEarly: ((Verdict) -> Unit)?, done: (Verdict) -> Unit) {
         val host = WebNode.hostOf(url) ?: ""
         val risk = canned.firstOrNull { it.first in host }?.second ?: Risk.LOW
         Log.i(TAG, "stub judge url=$url host=$host -> $risk")
-        handler.postDelayed({ done(verdictFor(risk, host)) }, FAKE_DELAY_MS)
+        val site = WebNode.siteOf(host)
+        // 서버처럼 저위험은 등급 먼저, 문장은 조금 뒤
+        if (risk == Risk.LOW && onEarly != null) {
+            handler.postDelayed({ onEarly(Verdict(Risk.LOW, "", "", site = site)) }, FAKE_DELAY_MS / 2)
+        }
+        handler.postDelayed({ done(verdictFor(risk, host).copy(site = site)) }, FAKE_DELAY_MS)
     }
 
     private fun verdictFor(risk: Risk, host: String) = when (risk) {
@@ -152,10 +167,10 @@ class CachingJudge(
     /** 접근 순서 유지 — 가장 오래된 것부터 폐기 */
     private val cache = LinkedHashMap<String, Verdict>()
 
-    override fun judge(url: String, clickUrl: String?, done: (Verdict) -> Unit) {
+    override fun judge(url: String, clickUrl: String?, onEarly: ((Verdict) -> Unit)?, done: (Verdict) -> Unit) {
         val key = key(url)
         if (key == null) {
-            inner.judge(url, clickUrl, done)
+            inner.judge(url, clickUrl, onEarly, done)
             return
         }
         cache[key]?.let {
@@ -168,9 +183,14 @@ class CachingJudge(
             if (clickUrl != null) inner.judge(url, clickUrl) { }
             return
         }
-        inner.judge(url, clickUrl) { verdict ->
-            // 판정 미수신은 사이트의 성질이 아니라 그때의 사정 — 캐시 저장 금지
-            if (verdict.risk != Risk.UNKNOWN) put(key, verdict)
+        inner.judge(url, clickUrl, onEarly) { verdict ->
+            // 판정 미수신은 사이트의 성질이 아니라 그때의 사정 — 캐시 저장 금지.
+            // 열쇠는 입력 주소가 아니라 서버가 답한 **판정이 붙은 사이트**(리다이렉트 끝 도착지).
+            // 입력이 트래커(cyad1.nate.com)면 입력 열쇠(nate.com) 밑에 광고주 판정이 남아
+            // 그 매체의 모든 광고가 상속 — 클릭 즉시 요청으로 트래커 입력이 잦아져 실제 위험.
+            // 서버가 사이트를 안 주면(공용 사이트·미확정) 저장 없음
+            val at = verdict.site
+            if (verdict.risk != Risk.UNKNOWN && at != null) put(at, verdict)
             done(verdict)
         }
     }

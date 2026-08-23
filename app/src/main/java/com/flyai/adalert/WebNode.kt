@@ -178,4 +178,24 @@ object WebNode {
         if (AdRules.isAdHost(host)) return null
         return siteOf(host)
     }
+
+    /**
+     * 클릭 직후 **리다이렉트가 멎기 전에** 서버에 보내도 되는 주소. 못 정하면 null.
+     *
+     * 서버는 받은 주소를 열어 리다이렉트를 끝까지 따라간다(fetch_chain). 첫 홉이 매체 트래커
+     * (`cyad1.nate.com/click.kti`·`/click_redirect`)나 광고망이면 서버가 여는 순간 **클릭이 한 번
+     * 더 집계**된다 — 그런 주소는 보내지 않고 주소가 멎은 뒤 도착지로 요청(예전 경로).
+     * 구글 광고는 `adurl=` 안의 목적지를 보낸다 — 착지 페이지 열기는 클릭 집계와 무관.
+     * 서버 `_prejudge_target`과 같은 기준
+     */
+    fun earlyJudgeTarget(url: String): String? {
+        Regex("[?&]adurl=([^&]+)").find(url)?.groupValues?.get(1)?.let {
+            runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull()
+        }?.let { return it }
+        val host = hostOf(url) ?: return null
+        if (AdRules.isAdHost(host) || "cyad" in host) return null
+        val low = url.lowercase()
+        if ("/click" in low || "click_redirect" in low) return null
+        return url
+    }
 }
