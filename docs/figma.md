@@ -3,6 +3,7 @@
 피그마 「GuADian · FULL SERVICE FLOW v2」 프레임별 구현 여부
 
 - 기능 기준 [[spec.md]](spec.md)
+- 협업 규칙 [[convention.md]](convention.md)
 - 피그마 파일 [[UI 제작 · FULL SERVICE FLOW v2]](https://www.figma.com/design/9iPO3Pz4O81LMk4kw8kObO/UI-제작?node-id=1084-2)
 
 
