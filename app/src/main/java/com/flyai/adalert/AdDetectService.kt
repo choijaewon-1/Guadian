@@ -220,6 +220,15 @@ class AdDetectService : AccessibilityService() {
         const val REPLAY_GAP_MS = 120L
 
         /**
+         * 가드를 걷고 나서 재생을 쏘기까지의 대기.
+         *
+         * [WindowManager.removeView]는 **요청만 걸고 바로 리턴**한다. 창이 실제로 사라지는 것은
+         * 다음 트랜잭션 — 곧바로 쏘면 아직 살아 있는 그 가드가 재생을 그대로 다시 먹어
+         * 화면이 1px도 움직이지 않는다(실기기 확인). 창이 걷힐 한 프레임을 기다린다.
+         */
+        const val REPLAY_WAIT_MS = 32L
+
+        /**
          * 마크 메모(같은 좌표면 href·색 재사용)를 이 시간마다 강제 재계산.
          * 제자리 회전(이벤트·좌표 변화 없이 소재만 교체) 때문에 상한 필요.
          * 재계산은 영역당 노드 수십 개 IPC라 2초에 한 번이면 스캔 부담 없음.
@@ -2208,10 +2217,22 @@ class AdDetectService : AccessibilityService() {
         val ms = (e.eventTime - e.downTime).coerceIn(REPLAY_MIN_MS, REPLAY_MAX_MS)
         // 가드부터 걷는다. 남겨 두면 재생한 제스처를 이 가드가 그대로 다시 먹는다
         dropGuard(v)
-        replayUntil = SystemClock.uptimeMillis() + ms + REPLAY_GAP_MS
+        // [MotionEvent]는 시스템이 회수해 재사용 — [REPLAY_WAIT_MS] 뒤에 읽으면 다른 터치의
+        // 좌표가 들어 있다. 지금 꺼내 둔다.
+        val fromX = guardDownX
+        val fromY = guardDownY
+        val toX = e.rawX
+        val toY = e.rawY
+        // 기다리는 동안에도 가드가 붙으면 안 된다 — 대기까지 포함해서 막는다
+        replayUntil = SystemClock.uptimeMillis() + REPLAY_WAIT_MS + ms + REPLAY_GAP_MS
+        handler.postDelayed({ replayNow(fromX, fromY, toX, toY, ms) }, REPLAY_WAIT_MS)
+    }
+
+    /** 가드 창이 실제로 걷힌 뒤 실행되는 재생 본체. [replaySwipe] 참조 */
+    private fun replayNow(fromX: Float, fromY: Float, toX: Float, toY: Float, ms: Long) {
         val path = Path().apply {
-            moveTo(guardDownX, guardDownY)
-            lineTo(e.rawX, e.rawY)
+            moveTo(clampX(fromX), clampY(fromY))
+            lineTo(clampX(toX), clampY(toY))
         }
         val ok = runCatching {
             dispatchGesture(
@@ -2223,6 +2244,21 @@ class AdDetectService : AccessibilityService() {
         }.getOrDefault(false)
         Log.i(TAG, "쓸어넘김 재생 ${if (ok) "성공" else "실패"} ${ms}ms")
     }
+
+    /**
+     * 재생 좌표를 화면 안으로 민다. 점이 하나라도 화면 밖이면 [dispatchGesture]가 제스처를
+     * 통째로 거부해("재생 실패") 스크롤이 날아간다.
+     *
+     * 손가락은 화면 밖 좌표를 만들지 못하니 평소에는 걸리지 않는다. 화면 경계에 붙은 광고와
+     * 접근성 도구가 넣는 합성 제스처를 위한 방어 — 검증 중 합성 입력으로 실제로 터뜨렸다.
+     */
+    private fun clampX(x: Float) =
+        x.coerceIn(0f, (if (screenRect.width() > 0) screenRect.right
+        else resources.displayMetrics.widthPixels) - 1f)
+
+    private fun clampY(y: Float) =
+        y.coerceIn(0f, (if (screenRect.height() > 0) screenRect.bottom
+        else resources.displayMetrics.heightPixels) - 1f)
 
     private fun removeGuards() {
         guards.values.forEach { runCatching { windowManager.removeView(it) } }
