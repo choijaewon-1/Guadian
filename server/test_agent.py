@@ -42,6 +42,19 @@ PAGES = {
 
 class _H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/slow"):
+            # 헤더는 바로, 본문은 1초마다 조금씩 — 소켓 시한(3.5초)으로는 안 끊기는 페이지
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            for _ in range(20):
+                try:
+                    self.wfile.write(b"<p>loading</p>" * 10)
+                    self.wfile.flush()
+                except Exception:
+                    return
+                time.sleep(1.0)
+            return
         body = PAGES.get(self.path.split("?")[0])
         if body is None:
             self.send_response(404); self.end_headers(); return
@@ -90,6 +103,39 @@ class ScriptedClient:
         blk = SimpleNamespace(type="tool_use", id=f"tu_{name}_{time.monotonic_ns()}", name=name, input=args)
         return SimpleNamespace(content=[blk], stop_reason="tool_use")
 
+    def stream(self, **kw):
+        """실제 SDK처럼 이벤트를 흘리는 컨텍스트 — 도구 입력 JSON을 조각내어 input_json_delta로"""
+        msg = self.create(**kw)
+        return _FakeStream(msg)
+
+
+class _FakeStream:
+    def __init__(self, msg):
+        self.msg = msg
+        self.closed = False
+        self.seen_at_risk = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.closed = True
+
+    def __iter__(self):
+        blk = self.msg.content[0]
+        yield SimpleNamespace(type="content_block_start", content_block=SimpleNamespace(type="tool_use", name=blk.name))
+        text = json.dumps(blk.input, ensure_ascii=False)
+        for i in range(0, len(text), 7):
+            yield SimpleNamespace(type="content_block_delta",
+                                  delta=SimpleNamespace(type="input_json_delta", partial_json=text[i:i + 7]))
+        yield SimpleNamespace(type="content_block_stop")
+
+    def close(self):
+        self.closed = True
+
+    def get_final_message(self):
+        return self.msg
+
 
 def deps(tmp):
     return agent.Deps(
@@ -101,7 +147,7 @@ def deps(tmp):
 
 def agent_tools(run):
     """prefetch 단계를 뺀, Claude가 **추가로** 고른 도구들"""
-    return [t["tool"] for t in run.trace if t.get("phase") == "agent"]
+    return [t["tool"] for t in run.trace if t.get("phase") == "agent" and t["tool"] != "llm"]
 
 
 def main():
@@ -110,7 +156,7 @@ def main():
     ok = 0
     # 네트워크 없이 실행 — RDAP 실제 호출은 맨 아래 ④에서만
     real_age = agent.domain_age_days
-    agent.domain_age_days = lambda site, db: (None, "테스트: 조회 안 함")
+    agent.domain_age_days = lambda site, db, wait_s=0.0: (None, "테스트: 조회 안 함")
 
     # ① 도구 — 리다이렉트 3홉 추적 + 페이지 신호
     r = agent.fetch_chain(f"{base}/go")
@@ -151,7 +197,9 @@ def main():
         ("final_verdict", {
             "risk": "HIGH", "type": "credentials",
             "reason": "카드번호를 요구해요.", "advice": "돌아가세요.",
-            "evidence": "카드번호 16자리와 CVC를 입력하세요",   # 페이지에 없는 말
+            # 페이지에 없는 말. 숫자 없이 — 근거 검증이 숫자 토큰을 따로 보는데 가짜 서버 포트(예: 61634)에
+            # "16"이 섞이면 우연히 통과(실측: 포트에 따라 간헐 실패)
+            "evidence": "카드번호와 보안코드를 입력하세요",
         }),
     ]
     run = agent.run_agent(ScriptedClient(script), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp))
@@ -184,8 +232,10 @@ def main():
     print("③ 차단 목록 도구 + 목록 이름을 근거로 인정 ✓"); ok += 1
 
     # (네트워크) 도메인 등록일 — rdap.org 접속 시 example.com은 1995년
+    # 조회는 백그라운드 — 여기서는 시험이니 HTTP 타임아웃만큼 기다려 기록까지 확인
     agent.domain_age_days = real_age
-    days, note = agent.domain_age_days("example.com", deps(tmp).db_path)
+    assert agent.domain_age_days("naver.co.kr", deps(tmp).db_path)[0] is None   # .kr — 조회 없이 모름
+    days, note = agent.domain_age_days("example.com", deps(tmp).db_path, wait_s=agent.RDAP_BG_TIMEOUT_S + 1)
     if days is not None:
         assert days > 365 * 20, (days, note)
         days2, note2 = agent.domain_age_days("example.com", deps(tmp).db_path)
@@ -193,6 +243,7 @@ def main():
         print(f"④ domain_age(example.com) = {days}일, 두 번째는 캐시 ✓"); ok += 1
     else:
         print(f"④ domain_age: 네트워크 없음/실패 → '{note}' (모름으로 처리됨) — 건너뜀")
+    agent.domain_age_days = lambda site, db, wait_s=0.0: (None, "테스트: 조회 안 함")
 
     # ⑤ 자바스크립트로 그리는 페이지 — 도착 도메인이 공식 표에 있으면 왕복 한 번에 LOW
     # 가짜 서버는 127.0.0.1이라 표 대조가 불가 → 도메인 판별·표를 잠시 바꿔 끼움
@@ -211,6 +262,16 @@ def main():
         assert run.verdict["risk"] == "LOW" and run.llm_calls == 1 and agent_tools(run) == [], run.trace
         print("⑤ JS 페이지 + 공식 도메인: 표를 미리 조회 → 왕복 1번 → LOW ✓"); ok += 1
 
+        # 본문을 못 받은 경우(403·404)도 도착 도메인이 공식 표에 있으면 저위험 힌트 — 쿠팡이 Azure IP를
+        # 403으로 막아 "확인 불가"가 되던 건(실측 2026-08-24)
+        client = ScriptedClient([("final_verdict", {"risk": "LOW", "type": "none", "reason": "시험회사 공식 사이트예요.",
+                                                    "advice": "그대로 보셔도 돼요.", "evidence": "127.0.0.1은(는) 시험회사의 공식 도메인이다"})])
+        run = agent.run_agent(client, "fake", "CRITERIA", f"{base}/nope-404", None, deps(tmp))
+        first = client.calls[0]["messages"][0]["content"]
+        assert "페이지를 받지 못했다(http 404)" in first and "공식 도메인 표에서 확인됐으니 저위험" in first, first
+        assert run.verdict["risk"] == "LOW", run.verdict
+        print("⑤ 404(접속 차단)도 공식 도메인이면 저위험 힌트 ✓"); ok += 1
+
         # 표에 없는 도메인으로 물으면 이름 대조로 흘러가지 않는다 (srchdiscounts.com → "nts" 별칭 사고)
         script = [("official_domain_of", {"brand": "srchdiscounts.com"}),
                   ("official_domain_of", {"brand": "www.axa.co.kr"}),
@@ -223,6 +284,58 @@ def main():
         print("⑤ 도메인으로 물으면 도메인 대조에서 끝남 (별칭 부분 일치로 안 흘러감) ✓"); ok += 1
     finally:
         agent._looks_like_domain, agent.BRANDS = real_looks, real_brands
+
+    # ⑥ 꼬리 — 본문을 1초마다 조금씩 흘리는 페이지. 예전엔 prefetch가 스레드 종료를 기다려 20초+
+    script = [("final_verdict", {"risk": "MEDIUM", "type": "unverifiable", "reason": "확인하지 못했어요.",
+                                 "advice": "돌아가세요.", "evidence": ""})]
+    t0 = time.monotonic()
+    run = agent.run_agent(ScriptedClient(script), "fake", "CRITERIA", f"{base}/slow", None, deps(tmp))
+    took = time.monotonic() - t0
+    assert took < agent.WALL_BUDGET_S, took
+    assert run.llm_calls == 1, run.llm_calls
+    print(f"⑥ 느린 페이지(20초 스트리밍)도 예산 안에 종료 ({took:.1f}s < {agent.WALL_BUDGET_S}s) ✓"); ok += 1
+
+    # ⑦ oneshot — 도구 대본이 있어도 첫 호출에서 final_verdict 강제, 도구 목록은 final만,
+    #   본문이 언급한 브랜드의 공식 도메인을 미리 조회해 첫 질문에 포함
+    script = [("official_domain_of", {"brand": "KB국민은행"}), ("domain_age", {"host": "kb-star.top"})]
+    client = ScriptedClient(script)
+    run = agent.run_agent(client, "fake", "CRITERIA", f"{base}/go", None, deps(tmp), oneshot=True)
+    assert run.llm_calls == 1 and run.tool_calls == 0, (run.llm_calls, run.tool_calls)
+    call = client.calls[0]
+    assert call["tool_choice"] == {"type": "tool", "name": "final_verdict"}, call["tool_choice"]
+    assert [t["name"] for t in call["tools"]] == ["final_verdict"], [t["name"] for t in call["tools"]]
+    assert call["tools"][0].get("eager_input_streaming") is True
+    brands = [t for t in run.trace if t["tool"] == "official_domain_of" and t["args"].get("brand") == "국민은행"]
+    assert brands, run.trace
+    assert "official_domain_of(언급된 브랜드)" in call["messages"][0]["content"]
+    assert "도구는 더 쓸 수 없다" in call["system"][0]["text"]
+    print("⑦ oneshot: 왕복 1번 강제 · 도구 목록 final만 · 브랜드 공식 도메인 미리 포함 ✓"); ok += 1
+
+    # ⑧ 스트리밍 선행 통보 — final_verdict 입력 JSON에서 risk가 읽히는 즉시 on_early(risk, final_url)
+    early = []
+    script = [("final_verdict", {"risk": "LOW", "type": "none", "reason": "평범한 가게 페이지예요.",
+                                 "advice": "그대로 보셔도 돼요.", "evidence": "오늘의 반찬 특가 안내"})]
+    run = agent.run_agent(ScriptedClient(script), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp),
+                          on_early=lambda risk, fu: early.append((risk, fu)))
+    assert early == [("LOW", f"{base}/shop")], early
+    assert run.verdict["risk"] == "LOW" and run.llm_calls == 1
+    # on_early가 터져도 판정은 멀쩡
+    run = agent.run_agent(ScriptedClient(list(script)), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp),
+                          on_early=lambda risk, fu: 1 / 0)
+    assert run.verdict["risk"] == "LOW"
+    print("⑧ 스트리밍: risk가 읽히는 즉시 on_early(LOW, 도착지) · 통보 실패에도 판정 유지 ✓"); ok += 1
+
+    # ⑨ 스트리밍이 시작도 못 하면(연결 실패) 일반 호출로 대체 — 판정은 살고 trace에 사유
+    class NoStreamClient(ScriptedClient):
+        def stream(self, **kw):
+            raise RuntimeError("APITimeoutError 흉내")
+    early = []
+    run = agent.run_agent(NoStreamClient(list(script)), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp),
+                          on_early=lambda risk, fu: early.append(risk))
+    assert run.verdict["risk"] == "LOW" and run.llm_calls == 1 and early == [], (run.verdict, early)
+    notes = [t["summary"] for t in run.trace if t["tool"] == "llm"]
+    assert notes and "스트리밍 시작 실패" in notes[0], notes
+    print(f"⑨ 스트리밍 시작 실패 → 일반 호출 대체 ({notes[0]}) ✓"); ok += 1
 
     print(f"\n{ok}개 검사 통과")
 

@@ -29,7 +29,7 @@ def main_():
     calls = []
     class FakeRun:
         def __init__(self, url): self.verdict = {"risk": "LOW", "type": "none", "reason": "r", "advice": "a", "evidence": ""}; self.trace = []; self.final_url = url
-    main.judge_agent.run_agent = lambda client, model, criteria, url, click, deps, started=None: (calls.append(url), time.sleep(0.05), FakeRun(url))[2]
+    main.judge_agent.run_agent = lambda client, model, criteria, url, click, deps, started=None, **kw: (calls.append(url), time.sleep(0.05), FakeRun(url))[2]
     main.refresh_blocklist = lambda: None
     main.blocked_by = lambda url: None
     main.PREJUDGE_DAILY_CAP = 3
