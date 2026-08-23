@@ -33,6 +33,8 @@ PAGES = {
           <input name="userId" placeholder="아이디"><input type="password" name="pw" placeholder="비밀번호">
           <input name="rrn" placeholder="주민등록번호"><button>로그인</button></form>
         <a href="/app/kbstar_security.apk">보안앱 설치</a></body></html>""",
+    # 자바스크립트로 그리는 빈 껍데기 — <title>조차 없음 (실측: axa.co.kr·hi.co.kr·kyobo.com)
+    "/jsonly": "<html><head><script src='/app.js'></script></head><body><div id='root'></div></body></html>",
     # 평범한 쇼핑몰
     "/shop": "<html><head><title>동네 반찬가게</title></head><body>" + "오늘의 반찬 특가 안내. 배송은 2~3일 걸립니다. 사업자등록번호 123-45-67890. " * 20 + "</body></html>",
 }
@@ -191,6 +193,36 @@ def main():
         print(f"④ domain_age(example.com) = {days}일, 두 번째는 캐시 ✓"); ok += 1
     else:
         print(f"④ domain_age: 네트워크 없음/실패 → '{note}' (모름으로 처리됨) — 건너뜀")
+
+    # ⑤ 자바스크립트로 그리는 페이지 — 도착 도메인이 공식 표에 있으면 왕복 한 번에 LOW
+    # 가짜 서버는 127.0.0.1이라 표 대조가 불가 → 도메인 판별·표를 잠시 바꿔 끼움
+    real_looks, real_brands = agent._looks_like_domain, agent.BRANDS
+    agent._looks_like_domain = lambda q: real_looks(q) or q.startswith("127.0.0.1")
+    agent.BRANDS = real_brands + [(("시험회사",), ("127.0.0.1",))]
+    try:
+        script = [("final_verdict", {"risk": "LOW", "type": "none", "reason": "시험회사 공식 사이트예요.",
+                                     "advice": "그대로 보셔도 돼요.", "evidence": "127.0.0.1은(는) 시험회사의 공식 도메인이다"})]
+        client = ScriptedClient(script)
+        run = agent.run_agent(client, "fake", "CRITERIA", f"{base}/jsonly", None, deps(tmp))
+        pre = [t for t in run.trace if t.get("phase") == "pre" and t["tool"] == "official_domain_of"]
+        assert pre and pre[0]["summary"] == "시험회사 공식", run.trace
+        first = client.calls[0]["messages"][0]["content"]
+        assert "자바스크립트로 그리기 때문" in first and "공식 도메인 표에서 확인됐으니 저위험" in first, first
+        assert run.verdict["risk"] == "LOW" and run.llm_calls == 1 and agent_tools(run) == [], run.trace
+        print("⑤ JS 페이지 + 공식 도메인: 표를 미리 조회 → 왕복 1번 → LOW ✓"); ok += 1
+
+        # 표에 없는 도메인으로 물으면 이름 대조로 흘러가지 않는다 (srchdiscounts.com → "nts" 별칭 사고)
+        script = [("official_domain_of", {"brand": "srchdiscounts.com"}),
+                  ("official_domain_of", {"brand": "www.axa.co.kr"}),
+                  ("final_verdict", {"risk": "MEDIUM", "type": "unverifiable", "reason": "확인하지 못했어요.",
+                                     "advice": "돌아가세요.", "evidence": ""})]
+        run = agent.run_agent(ScriptedClient(script), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp))
+        q = {t["args"]["brand"]: json.loads(t["summary"]) if t["summary"].startswith("{") else t["summary"]
+             for t in run.trace if t.get("phase") == "agent" and t["tool"] == "official_domain_of"}
+        assert q["srchdiscounts.com"] == "표에 없음" and q["www.axa.co.kr"] == "AXA손해보험 공식", q
+        print("⑤ 도메인으로 물으면 도메인 대조에서 끝남 (별칭 부분 일치로 안 흘러감) ✓"); ok += 1
+    finally:
+        agent._looks_like_domain, agent.BRANDS = real_looks, real_brands
 
     print(f"\n{ok}개 검사 통과")
 
