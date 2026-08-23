@@ -22,6 +22,7 @@
 7. [Environment Variables](#7-environment-variables)
 8. [Verification](#8-verification)
 9. [Deployment Status](#9-deployment-status)
+10. [Contributing](#10-contributing)
 
 ---
 
@@ -208,5 +209,11 @@ python eval.py --server http://127.0.0.1:8000   # 라벨 URL 묶음 정확도
 | 앱 | APK 직접 설치 | `./gradlew assembleDebug` → `adb install` (스토어 미등록) |
 | 판정 서버 | Azure App Service | 시작 명령 `python -m uvicorn main:app --host 0.0.0.0 --port 8000` |
 | 가족 계정 | Firebase | Auth(이메일/비밀번호 — 앱은 가족 코드 + PIN) + Firestore(`asia-northeast3`) + FCM — [docs/firebase.md](docs/firebase.md) |
+
+---
+
+## 10. Contributing
+
+이슈 · 브랜치 · 커밋 · PR · 리뷰 규칙 — [docs/convention.md](docs/convention.md)
 
 ---
