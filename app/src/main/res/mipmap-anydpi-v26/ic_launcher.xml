@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  적응형 아이콘 (안드로이드 8 이상). 런처마다 바깥 모양을 다르게 오려 내므로
-  앞면 그림은 108dp 캔버스 가운데 66dp 안에만 배치 — 방패 58% 배치 이유.
-  바탕은 로고와 같은 흰색
+  적응형 아이콘 (안드로이드 8 이상)
+  - 런처가 바깥 모양을 오려 냄 → 앞면은 가운데 66dp 안전 영역 안에만 배치
+  - 바탕 흰색 (로고와 동일)
 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
