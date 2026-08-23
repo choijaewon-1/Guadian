@@ -153,16 +153,34 @@ class InviteActivity : Activity() {
             ?: "비밀번호는 이 가족을 만든 휴대폰에 있어요"
     }
 
+    /** **문자 전용** 문구. 클립보드는 [copy]가 코드만 담는다 — 붙여넣을 곳이 코드 입력칸이라서 */
     private fun message() = buildString {
         append("안심폰 연결 코드입니다.\n")
         append("가족 아이디: ${code ?: "-"}")
         pin?.let { append("\n비밀번호: $it") }
     }
 
+    /**
+     * 코드 **여섯 자리만** 클립보드에 담는다.
+     *
+     * 문자 전용 문구인 [message]를 그대로 쓰면 안내 문장과 비밀번호까지 딸려 가, 받는 쪽이
+     * 어르신 폰의 코드 입력칸에 그대로 붙여넣지 못하고 손으로 코드만 골라내야 했다.
+     *
+     * 비밀번호를 뺀 이유는 하나 더 있다 — 클립보드는 다른 앱도 읽는다. 비밀번호는 화면에
+     * 떠 있고([showCode]) 문자로 보내면([sms]) 함께 나가므로 전달 경로는 그대로 남는다.
+     */
     private fun copy() {
-        val cm = getSystemService(ClipboardManager::class.java)
-        cm.setPrimaryClip(ClipData.newPlainText("안심폰 연결 코드", message()))
-        findViewById<TextView>(R.id.text_sub).text = "코드를 복사했어요. 문자나 카카오톡에 붙여 넣으세요."
+        val sub = findViewById<TextView>(R.id.text_sub)
+        val c = code
+        if (c == null) {
+            // 계정 생성 직후 코드 발급 전에 누른 경우. 빈 클립보드를 만들면 붙여넣기 때
+            // 직전에 복사해 둔 남의 값이 들어가므로, 아무것도 담지 않고 다시 누르게 한다
+            sub.text = "코드를 아직 받지 못했어요. 잠시 뒤 다시 눌러 주세요."
+            return
+        }
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("안심폰 연결 코드", c))
+        sub.text = "코드를 복사했어요. 비밀번호까지 보내려면 문자로 보내기를 쓰세요."
     }
 
     private fun sms() {
