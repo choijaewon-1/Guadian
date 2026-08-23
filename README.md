@@ -125,7 +125,8 @@ GuADian
 ├── docs/
 │   ├── spec.md                            # 기능 명세
 │   ├── figma.md                           # UI 구현 현황
-│   └── firebase.md                        # Firebase 설정
+│   ├── firebase.md                        # Firebase 설정
+│   └── deploy.md                          # 판정 서버 배포
 └── build.gradle · settings.gradle · gradlew
 ```
 
@@ -207,7 +208,7 @@ python eval.py --server http://127.0.0.1:8000   # 라벨 URL 묶음 정확도
 | 컴포넌트 | 플랫폼 | 참고 |
 | :-- | :-- | :-- |
 | 앱 | APK 직접 설치 | `./gradlew assembleDebug` → `adb install` (스토어 미등록) |
-| 판정 서버 | Azure App Service | 시작 명령 `python -m uvicorn main:app --host 0.0.0.0 --port 8000` |
+| 판정 서버 | Azure App Service | `adalert-judge` / `adalert-rg` · zip push 수동 배포 — [docs/deploy.md](docs/deploy.md) |
 | 가족 계정 | Firebase | Auth(이메일/비밀번호 — 앱은 가족 코드 + PIN) + Firestore(`asia-northeast3`) + FCM — [docs/firebase.md](docs/firebase.md) |
 
 ---
