@@ -15,7 +15,7 @@ local.properties
 .DS_Store
 Thumbs.db
 
-# 파이어베이스 프로젝트 설정 — 각자 콘솔에서 받는 파일 (firebase/setup.md)
+# 파이어베이스 프로젝트 설정 — 각자 콘솔에서 받는 파일 (docs/firebase.md)
 app/google-services.json
 
 # 파이어베이스 서비스 계정 키 — **비밀번호에 준하는 값.**

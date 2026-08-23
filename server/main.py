@@ -367,6 +367,14 @@ CRITERIA = """\
   리디렉션 껍데기만 있는 페이지. 확인하지 못했으면서 "저위험"이라고 말하면
   안 된다. reason에 확인하지 못했다고 정직하게 쓴다.
 
+  **예외가 하나 있다.** `official_domain_of`가 도착한 도메인을 어느 회사의 **공식
+  도메인으로 확인해 준 경우**에는, 본문을 못 읽었어도 저위험이다. 공식 도메인은
+  사칭할 수 없는 근거이고(사칭이라면 다른 도메인이어야 한다), 큰 회사일수록
+  본문을 자바스크립트로 그려서 글자를 읽을 수 없다 — 그때마다 주의를 띄우면
+  **제대로 만든 사이트일수록 경고가 뜨는** 꼴이 되고, 어르신은 경고에 무뎌진다.
+  다만 도메인 등록일(`domain_age`)만으로는 저위험을 주지 마라 — 오래된 도메인도
+  사고팔린다. 공식 도메인 표에서 확인된 경우에만이다.
+
 **저위험** — 내용을 실제로 확인했고 위에 해당하지 않는 것.
 평범한 쇼핑몰·기사·회사 소개는 저위험이다.
 
@@ -626,9 +634,15 @@ def judge(body: JudgeIn) -> JudgeOut:
     adv = _shareable(_adurl_site(body.url) or (None if key else _advertiser_site(body.url)))
     if adv and adv not in _cache:
         with _db() as db:
+            # **"확인 불가"는 캐시하지 않음** — 판정이 아니라 판정을 못 했다는 기록.
+            # 캐시에 남기면 그 사이트는 영영 재판정 없음 — 다음번에는 될 수도 있는데
+            # (페이지 복구, 도구·브랜드 표 확장) 캐시가 먼저 답해 기회 상실.
+            # 실측(2026-08-23): axa.co.kr이 "확인 불가(중위험)"로 박혀 브랜드 표에 넣어도
+            # 그 폰에서는 영원히 주의 표시
             row = db.execute(
                 "SELECT risk, reason, advice, evidence, type FROM judgments"
-                " WHERE site=? AND cached=0 AND risk!='UNKNOWN' ORDER BY id DESC LIMIT 1",
+                " WHERE site=? AND cached=0 AND risk!='UNKNOWN'"
+                " AND COALESCE(type,'') != 'unverifiable' ORDER BY id DESC LIMIT 1",
                 (adv,),
             ).fetchone()
         if row:
@@ -678,6 +692,12 @@ def judge(body: JudgeIn) -> JudgeOut:
     return JudgeOut(**verdict, site=store_site)
 
 
+def _cacheable(v: dict) -> bool:
+    """메모리 캐시에 남길 판정인지. 실패(UNKNOWN)와 "확인 불가"는 판정이 아니므로 제외 —
+    DB 조회(/judge·/peek)의 COALESCE(type,'') != 'unverifiable' 조건과 같은 기준"""
+    return v.get("risk") != "UNKNOWN" and (v.get("type") or "none") != "unverifiable"
+
+
 def _cache_lookup(site: str) -> dict | None:
     """에이전트의 lookup_cache 도구. 메모리 캐시 → DB 순으로 이전 판정 조회"""
     if site in _cache:
@@ -706,7 +726,7 @@ def _judge_with_agent(body: JudgeIn, site: str | None, key: str | None, started:
     verdict = _fill_type(run.verdict)
     final_site = _shareable(_site_of(run.final_url) if run.final_url else None)
     store_site = _shareable(final_site or (None if _ad_key(body.url) else site))
-    if store_site and verdict["risk"] != "UNKNOWN":
+    if store_site and _cacheable(verdict):
         _cache[store_site] = verdict
     _remember(body.url, store_site, verdict, cached=False, took=time.monotonic() - started,
               ad_key=key, trace=run.trace)
@@ -772,9 +792,10 @@ def peek(body: PeekIn) -> dict:
                 return None
             if site in _cache:
                 return _cache[site]["risk"]
+            # 확인 불가로는 테두리 색을 미리 칠하지 않음 (/judge와 같은 이유)
             row = db.execute(
                 "SELECT risk FROM judgments WHERE site=? AND risk!='UNKNOWN'"
-                " ORDER BY id DESC LIMIT 1", (site,),
+                " AND COALESCE(type,'') != 'unverifiable' ORDER BY id DESC LIMIT 1", (site,),
             ).fetchone()
             return row[0] if row else None
 
@@ -887,7 +908,7 @@ def _prejudge_run(target: str, site: str) -> None:
         )
         verdict = _fill_type(run.verdict)
         store_site = _shareable(_site_of(run.final_url) if run.final_url else site)
-        if store_site and verdict["risk"] != "UNKNOWN":
+        if store_site and _cacheable(verdict):
             _cache[store_site] = verdict
         _remember(target, store_site, verdict, cached=False, took=time.monotonic() - started, ad_key=None,
                   trace=[{"tool": "prejudge", "summary": "클릭 전"}] + run.trace)

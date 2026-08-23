@@ -140,16 +140,20 @@ BRANDS: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("인터파크",), ("interpark.com",)),
     (("알리익스프레스", "알리"), ("aliexpress.com",)),
     (("테무", "temu"), ("temu.com",)),
-    # 보험
-    (("삼성생명",), ("samsunglife.com",)),
-    (("삼성화재",), ("samsungfire.com",)),
-    (("현대해상",), ("hi.co.kr",)),
-    (("db손해보험", "db손보"), ("idbins.com",)),
-    (("kb손해보험", "kb손보"), ("kbinsure.co.kr",)),
+    # 보험 — 어르신 광고에 가장 자주 나오는 업종. 사이트를 거의 다 자바스크립트로 그려
+    # 본문을 읽을 수 없으므로 표에 있어야 도메인만으로 공식 확인 가능. 도메인은 전부 현장
+    # 확인(본문 상호 또는 인증서 발급 대상). 실광고(AXA 다이렉트)에서 "확인 불가" 오판 발생(2026-08-23)
+    (("삼성생명", "samsunglife"), ("samsunglife.com",)),
+    (("삼성화재", "애니카", "samsungfire"), ("samsungfire.com",)),
+    (("현대해상", "하이카"), ("hi.co.kr",)),
+    (("db손해보험", "db손보", "동부화재", "idbins"), ("idbins.com",)),
+    (("kb손해보험", "kb손보", "kbinsure"), ("kbinsure.co.kr",)),
     (("라이나생명", "라이나"), ("lina.co.kr",)),
-    (("교보생명",), ("kyobo.com",)),
-    (("한화생명",), ("hanwhalife.com",)),
-    (("메리츠화재",), ("meritzfire.com",)),
+    (("교보생명", "kyobo"), ("kyobo.com",)),
+    (("한화생명", "hanwhalife"), ("hanwhalife.com",)),
+    (("메리츠화재", "meritz"), ("meritzfire.com",)),
+    (("AXA손해보험", "악사", "악사다이렉트", "axa"), ("axa.co.kr",)),
+    (("캐롯손해보험", "캐롯", "carrot"), ("carrotins.com",)),
     # 증권·거래소
     (("키움증권",), ("kiwoom.com",)),
     (("미래에셋",), ("miraeasset.com",)),
@@ -181,6 +185,29 @@ def official_domains_of(brand: str) -> list[str]:
             if q == na or (len(na) >= 2 and na in q) or (len(q) >= 2 and q in na):
                 return list(domains)
     return []
+
+
+def brand_of_domain(host_or_url: str) -> tuple[str, list[str]] | None:
+    """도메인 → (브랜드 대표 이름, 공식 도메인들). 하위 도메인 포함. 표에 없으면 None.
+
+    본문을 자바스크립트로 그리는 사이트는 모델이 아는 것이 주소뿐 — 그때 "이 주소가
+    어느 회사 공식 도메인인가"를 물을 수 있어야 함. 이름만 받으면 모델이 도메인에서
+    브랜드를 짐작해야 하고, 빗나가면 확인 불가
+    """
+    host = host_of(host_or_url) if "://" in host_or_url else host_or_url.strip().lower()
+    host = (host or "").split("/")[0].split("?")[0].strip(".")
+    host = host[4:] if host.startswith("www.") else host
+    if not host or "." not in host:
+        return None
+    for aliases, domains in BRANDS:
+        if any(same_site(host, d) for d in domains):
+            return aliases[0], list(domains)
+    return None
+
+
+def _looks_like_domain(q: str) -> bool:
+    q = q.strip().lower()
+    return "://" in q or bool(re.fullmatch(r"[a-z0-9.\-]+\.[a-z]{2,}(/.*)?", q))
 
 
 def brand_mentions(text: str) -> list[str]:
@@ -448,9 +475,12 @@ TOOLS = [
     },
     {
         "name": "official_domain_of",
-        "description": "브랜드(은행·공공기관·통신사·택배·쇼핑몰 등)의 공식 도메인. 페이지가 어떤 브랜드를 자처할 때 "
-                       "실제 도메인과 비교해 사칭인지 가린다. 표에 없는 브랜드면 빈 목록.",
-        "input_schema": {"type": "object", "properties": {"brand": {"type": "string"}}, "required": ["brand"]},
+        "description": "브랜드(은행·보험·공공기관·통신사·택배·쇼핑몰 등)의 공식 도메인. 쓰는 법이 둘이다 — "
+                       "① 페이지가 어떤 브랜드를 자처할 때 **이름**을 넣어 실제 도메인과 비교해 사칭인지 가린다. "
+                       "② 본문을 못 읽었을 때 **도착한 도메인 자체**(예: axa.co.kr)를 넣어 어느 회사의 공식 도메인인지 묻는다. "
+                       "표에 없으면 known=false — 표에 없다는 것은 사칭의 근거가 아니다.",
+        "input_schema": {"type": "object", "properties": {"brand": {"type": "string", "description": "브랜드 이름 또는 도메인"}},
+                         "required": ["brand"]},
     },
     {
         "name": "domain_age",
@@ -487,6 +517,8 @@ AGENT_RULES = """\
 - 본문이 비어 있으면(text_chars < 200) 끝내지 말고 page_signals를 보라. JS 페이지도 HTML 원문에 폼·브랜드·스크립트 호스트가 남는다.
 - 페이지가 브랜드(은행·기관·택배·쇼핑몰)를 자처하면 official_domain_of로 공식 도메인을 확인하고, 실제 도메인과 다르면 domain_age까지 보라.
   "공식 도메인이 아님 + 등록 30일 미만"은 사칭의 강한 근거다.
+- 본문이 비어 있는데(자바스크립트로 그리는 페이지) official_domain_of(도착 도메인)가 **공식 도메인으로 확인**해 주면 저위험이다.
+  그것은 접속 실패도 빈 페이지도 아니다. fetch_page를 다시 쓰지 마라 — 같은 결과가 온다.
 - 추가 도구는 최대 {max_calls}번이다. 예산이 끝나면 final_verdict만 부를 수 있다 — 그때까지 본 것으로 판정하라.
 - evidence는 도구 결과에 실제로 있는 문장·값을 그대로 옮겨라. 도구 결과에 없는 근거로 고위험을 내면 중위험으로 내려간다.
 - 도구가 '모름'·'실패'를 돌려주면 그것은 사실이 아니라 공백이다. 공백을 위험의 근거로 쓰지 마라. 남은 도구로 판단하라.
@@ -559,6 +591,18 @@ def _prefetch(url: str, deps: Deps, budget: "_Budget", run_tool) -> dict:
             return
         fsite = site_of(fr.get("final_url") or "") or ""
         suspicious = sg.get("js_only") or sg.get("brand_domain_mismatch") or sg.get("password_field") or sg.get("apk_links")
+        if sg.get("js_only"):
+            # **답을 아는 것은 묻지 않음.** 본문이 비면 모델이 첫 바퀴에 부르는 도구가
+            # official_domain_of(도착 도메인)인데 그 답은 우리 표에 있음 — 왕복 한 번이
+            # 앱 시한을 넘기게 함(실측 2026-08-23: hi.co.kr 9.6초 > 9.5초). 미리 조회해 첫 질문에
+            # 포함. run_tool 경유라 trace·근거 검증(outputs)에도 그대로 잔존
+            fhost = host_of(fr.get("final_url") or url) or site
+            got["official"] = run_tool("official_domain_of", {"brand": fhost})
+            try:
+                got_official_known = json.loads(got["official"]).get("known") is True
+            except Exception:
+                got_official_known = False
+            got["_official_known"] = "1" if got_official_known else ""
         if fsite and fsite != site and suspicious and budget.left_s() > 2.5:
             got["age_final"] = run_tool("domain_age", {"host": fsite})
 
@@ -574,13 +618,14 @@ def _prefetch(url: str, deps: Deps, budget: "_Budget", run_tool) -> dict:
         wait(futs, timeout=deadline)
 
     lines = []
-    for key, label in (("fetch", "fetch_page"), ("signals", "page_signals"), ("blocklist", "check_blocklist"),
-                       ("cache", "lookup_cache"), ("age", "domain_age"), ("age_final", "domain_age(도착지)")):
+    for key, label in (("fetch", "fetch_page"), ("signals", "page_signals"), ("official", "official_domain_of(도착 도메인)"),
+                       ("blocklist", "check_blocklist"), ("cache", "lookup_cache"), ("age", "domain_age"),
+                       ("age_final", "domain_age(도착지)")):
         if key in got:
             lines.append(f"- {label}: {_trim(got[key], 3000 if key == 'fetch' else 1200)}")
-        else:
+        elif key != "official":   # 본문이 있을 때는 조회하지 않은 것 — "못 받음"이 아님
             lines.append(f"- {label}: (시간 안에 못 받음)")
-    out = {"summary": "\n".join(lines)}
+    out = {"summary": "\n".join(lines), "js_only": "official" in got, "official_known": bool(got.get("_official_known"))}
     try:
         fr = json.loads(got.get("fetch", "{}"))
         out["final_url"] = fr.get("final_url")
@@ -647,6 +692,19 @@ def run_agent(client, model: str, criteria: str, url: str, click_url: str | None
                 return record(name, args, t0, prev["risk"] if prev else "기록 없음", {"site": s, "previous": prev})
             if name == "official_domain_of":
                 b = args.get("brand", "")
+                if _looks_like_domain(b):
+                    # **도메인으로 물었으면 여기서 종료** — 이름 대조로 흘리면 짧은 별칭이 아무 도메인에나
+                    # 걸림. 실측(2026-08-23): srchdiscounts.com이 국세청 별칭 "nts"에 걸려
+                    # "국세청 공식 도메인: hometax.go.kr"로 답함 → 광고 착지지가 국세청 사칭으로 읽힐 뻔
+                    hit = brand_of_domain(b)
+                    if hit:
+                        name_, offs = hit
+                        out = {"domain": b, "brand": name_, "official_domains": offs, "known": True,
+                               "note": f"{b}은(는) {name_}의 공식 도메인이다"}
+                        return record(name, args, t0, f"{name_} 공식", out)
+                    out = {"domain": b, "known": False,
+                           "note": f"{b}은(는) 공식 도메인 표에 없다 — 표에 없다는 것은 사칭의 근거가 아니다"}
+                    return record(name, args, t0, "표에 없음", out)
                 offs = official_domains_of(b)
                 return record(name, args, t0, ",".join(offs) or "표에 없음", {"brand": b, "official_domains": offs, "known": bool(offs)})
             if name == "domain_age":
@@ -670,6 +728,18 @@ def run_agent(client, model: str, criteria: str, url: str, click_url: str | None
     if click_url and click_url != url:
         first += f"\n누른 광고의 링크: {click_url}"
     first += "\n\n## 미리 모아 둔 것\n" + pre["summary"]
+    if pre.get("js_only"):
+        # 200으로 받았지만 본문을 스크립트가 그리는 페이지 — 접속 실패가 아님. 큰 회사 사이트에서
+        # 흔한 방식(실측: axa.co.kr·hi.co.kr·kbinsure.co.kr·kyobo.com 전부 <title>조차 없는 빈 껍데기).
+        # 접속 실패와 묶으면 제대로 만든 대기업 사이트일수록 "확인 불가(중위험)"가 뜨는 역설
+        first += ("\n\n본문이 비어 있는 것은 페이지를 자바스크립트로 그리기 때문이다 — 접속 실패도 빈 페이지도 아니다. "
+                  "fetch_page를 다시 쓰지 마라(같은 결과가 온다).")
+        if pre.get("official_known"):
+            first += ("\n도착 도메인이 공식 도메인 표에서 확인됐으니 저위험이다. reason에는 어느 회사의 공식 사이트인지 쓰고, "
+                      "evidence에는 위 official_domain_of 결과의 note를 그대로 옮겨라.")
+        else:
+            first += ("\n도착 도메인은 공식 도메인 표에 없다(사칭의 근거는 아니다). page_signals·차단 목록·등록일로 판단하고, "
+                      "위험 근거가 없으면 확인 불가(중위험)로 둔다.")
     first += "\n\n충분하면 바로 final_verdict. 더 봐야 할 것이 있을 때만 도구를 써라."
     messages.append({"role": "user", "content": first})
     # 시스템 프롬프트·도구 정의는 요청마다 동일 — 캐시로 호출마다 앞부분 처리 시간 절감
