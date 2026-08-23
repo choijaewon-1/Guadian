@@ -193,9 +193,9 @@ class AdDetectService : AccessibilityService() {
          */
         const val AD_CLICK_WINDOW_MS = 6_000L
 
-        /** 테두리 두께와 모서리 — 피그마 v2 2-1 AdArea/Outline에서 잰 값 (4px · 반경 12) */
+        /** 테두리 두께와 모서리 — 피그마 v2 2-1 AdArea/Outline은 4px · 반경 12. 반경은 덜 둥글게 6으로 조정 */
         const val BORDER_W = 4f
-        const val BORDER_RADIUS = 12
+        const val BORDER_RADIUS = 6
 
         /**
          * 가드 알림(화면 아래 조각)이 떠 있는 시간. 주의 광고의 "한 번 더 누르면
@@ -258,6 +258,11 @@ class AdDetectService : AccessibilityService() {
         const val HREF_STICKY_MS = 1_500L
         /** "광고" 배지의 높이(dp). 피그마 v2 2-1 Label/Ad는 15 Bold + 위아래 8 = 31 */
         const val BADGE_H = 31
+        /** "광고" 배지와 투터치 안내 조각 사이 틈(dp) — 같은 줄에 나란히 */
+        const val TWO_TAP_HINT_GAP = 8
+        const val TWO_TAP_HINT_TEXT = "한 번 더 누르면 열려요"
+        /** 배지와 테두리 바깥선 사이 여백(dp). 선 두께([BORDER_W] 4)가 포함되므로 선 안쪽 틈은 이보다 4 작음 — 8이면 선에 붙어 보여 12 */
+        const val BADGE_INSET = 12
 
         /**
          * 알림 글자에서 설치 파일 이름을 뽑는 자리.
@@ -695,6 +700,9 @@ class AdDetectService : AccessibilityService() {
                 adClickedAt = SystemClock.uptimeMillis()
                 adClickTarget = target
                 adClickId = shownIds.getOrNull(regionIdx) ?: target
+                // 클릭이 광고에 **실제로 닿았다** = 투터치의 두 번째 터치. 허락은 여기서 끝 —
+                // 나왔다가 같은 광고를 또 누르면 4초 안이라도 다시 투터치.
+                revokePass()
             }
             Log.i(TAG, "clicked ${b.toShortString()} onAd=$onAd target=$target id=$adClickId")
         }
@@ -1888,8 +1896,13 @@ class AdDetectService : AccessibilityService() {
     private val guards = HashMap<Int, View>()
 
     /**
-     * 한 번 눌러 통과를 허락받은 광고. 알림이 떠 있는 동안만 가드 해제.
-     * 링크(href)가 있으면 그것으로, 없으면 영역 번호로 식별.
+     * 한 번 눌러 통과를 허락받은 광고. 링크(href)가 있으면 그것으로, 없으면 영역 번호로 식별.
+     *
+     * 허락은 아래 중 **먼저 오는 것**으로 끝남 ([revokePass]):
+     *  - 첫 터치로부터 [NOTICE_MS](4초) 경과
+     *  - 클릭이 광고에 실제로 닿음 (두 번째 터치)
+     *  - 광고가 화면에서 사라짐 (광고 페이지로 넘어감 · 스크롤로 벗어남 · 다른 앱)
+     * 즉 광고에 들어갔다 나와서 같은 광고를 또 누르면 언제나 다시 투터치.
      */
     private var passHref: String? = null
     private var passIdx = -1
@@ -1907,15 +1920,19 @@ class AdDetectService : AccessibilityService() {
     private fun syncGuards(regions: List<Rect>, marks: List<String?>) {
         val now = SystemClock.uptimeMillis()
         val ids = shownIds
+        val twoTouch = twoTouchOn()
         for (i in regions.indices) {
             val mark = marks.getOrNull(i)
             val id = ids.getOrNull(i)
             val passed = mark != "HIGH" && now - passAt < NOTICE_MS &&
                 (if (id != null) id == passHref else i == passIdx)
+            // "한 번 더 누르면 열려요"는 **첫 터치를 가로챈 그 광고**의 배지 옆에만,
+            // 허락이 살아 있는 동안([revokePass]까지)만. 평소에는 배지뿐.
+            setTwoTapHint(i, passed)
             // spec.md 1 · 위험(빨강)은 언제나 차단. 그 밖의 광고(일반 파랑·주의 주황)는
             // **투터치 설정**(어르신 폰 내 정보 · 기본 켜짐)이 켜져 있을 때 첫 터치를
             // 가로채고, 해제하면 테두리로 알려주기만 함.
-            val guarded = mark == "HIGH" || twoTouchOn()
+            val guarded = mark == "HIGH" || twoTouch
             val want = guarded && !passed
             val old = guards[i]
             if (!want) {
@@ -2107,11 +2124,12 @@ class AdDetectService : AccessibilityService() {
         passHref = id as? String
         passIdx = guards.entries.firstOrNull { it.value === v }?.key ?: -1
         passAt = SystemClock.uptimeMillis()
-        // spec.md 1행 · "사용자 화면 표시"가 빈칸 — 첫 터치는 **문구 없이** 가로채기만.
-        // (피그마 2-2 TwoTap/Card를 넣었다가 2026-08-22 spec.md 기준으로 제거.)
-        // 통과 허락은 [NOTICE_MS] 동안만 — 그 안에 다시 누르면 광고로 진입.
+        // 첫 터치를 가로채면서 그 광고의 배지 옆에 "한 번 더 누르면 열려요"를 켬.
+        // 통과 허락은 [NOTICE_MS] 동안만 — 그 안에 다시 누르면 광고로 진입. 허락이 끝나면
+        // ([revokePass]) 안내도 같이 꺼짐.
         handler.removeCallbacks(expirePass)
         handler.postDelayed(expirePass, NOTICE_MS)
+        setTwoTapHint(passIdx, true)
         // 가드를 곧바로 걷어 다음 터치가 광고로 들어가게 함
         guards.entries.firstOrNull { it.value === v }?.let {
             guards.remove(it.key)
@@ -2122,6 +2140,33 @@ class AdDetectService : AccessibilityService() {
     private fun removeGuards() {
         guards.values.forEach { runCatching { windowManager.removeView(it) } }
         guards.clear()
+        // 광고가 화면에서 없어졌으면 허락도 끝. 광고 페이지로 넘어간 경우(구글 iframe처럼
+        // 클릭 이벤트가 안 오는 광고는 위의 [revokePass]가 못 잡음)와 스크롤로 벗어난 경우 모두.
+        revokePass()
+    }
+
+    /** 투터치 통과 허락 회수. 다음 스캔(200ms)이 가드 복원 */
+    private fun revokePass() {
+        handler.removeCallbacks(expirePass)
+        passAt = 0L
+        passHref = null
+        passIdx = -1
+        overlay?.let { g -> for (i in 0 until g.childCount) setTwoTapHint(i, false) }
+    }
+
+    // ── 투터치 안내 조각 ─────────────────────────────────────────────────────
+
+    /**
+     * "광고" 배지 **오른쪽에 나란히** 붙는 한 줄 안내 "한 번 더 누르면 열려요".
+     * 검정 바탕 · 흰 글씨. 첫 터치를 가로챈 순간 켜지고, 허락이 끝나면([revokePass]) 꺼짐.
+     *
+     * 배지와 같은 행([buildBorderView]의 LinearLayout) 안 1번 자식이라 자리는 배지 옆으로
+     * 고정이고, 스크롤·재배치를 테두리와 함께 따라가며, 테두리 창이 터치를 통과시키므로
+     * 터치를 막지 않음. 켜고 끄는 것은 [syncGuards].
+     */
+    private fun setTwoTapHint(idx: Int, on: Boolean) {
+        val v = overlay?.getChildAt(idx) as? FrameLayout ?: return
+        labelRowOf(v)?.getChildAt(1)?.visibility = if (on) View.VISIBLE else View.GONE
     }
 
     /** 투터치 [기본 / 해제] — 어르신 폰의 설정 화면([MeActivity])이 적는 값. 기본 켜짐. */
@@ -2129,7 +2174,7 @@ class AdDetectService : AccessibilityService() {
         getSharedPreferences("settings", MODE_PRIVATE).getBoolean("twotouch", true)
 
     /** 투터치 통과 허락의 만료. 다음 스캔(200ms)이 가드 복원 */
-    private val expirePass = Runnable { passAt = 0L }
+    private val expirePass = Runnable { revokePass() }
 
     /** 화면 아래의 알림 조각. 가드가 터치를 가로챈 이유 안내 */
     private var notice: LinearLayout? = null
@@ -2443,7 +2488,7 @@ class AdDetectService : AccessibilityService() {
         if (v.tag == label) return
         v.tag = label
         (v.background as GradientDrawable).setStroke(dp(BORDER_W), Look.color(color))
-        val badge = v.getChildAt(0) as? TextView ?: return
+        val badge = labelRowOf(v)?.getChildAt(0) as? TextView ?: return
         badge.text = label
         // 피그마 v2의 배지는 **꽉 찬 상태색 알약에 흰 글씨** (2-1 Label/Ad #1F63E0 · 2-12 Chip
         // "위험" #E01F26). 파랑 "광고"만 테두리(#2E7DFF)보다 한 톤 진한 #1F63E0(=Look.MINT).
@@ -2479,13 +2524,14 @@ class AdDetectService : AccessibilityService() {
             // 배지는 상자 **안쪽** 오른쪽 위에 배치(시안). 바깥에 얹으면 광고를 하나도
             // 가리지 않지만, 위쪽이 잘리는 화면(광고가 화면 맨 위)에서는 배지도 함께 잘림.
             // 연한 바탕이라 가리는 면적도 작음.
-            val badge = v.getChildAt(0)
-            if (badge != null) {
-                badge.visibility = View.VISIBLE
-                (badge.layoutParams as FrameLayout.LayoutParams).let {
-                    it.topMargin = dp(8)
+            // 배지 + 투터치 안내가 든 행. 행 안에서 둘은 LinearLayout이 나란히 놓음.
+            val row = labelRowOf(v)
+            if (row != null) {
+                row.visibility = View.VISIBLE
+                (row.layoutParams as FrameLayout.LayoutParams).let {
+                    it.topMargin = dp(BADGE_INSET)
                     it.rightMargin = dp(10)
-                    badge.layoutParams = it
+                    row.layoutParams = it
                 }
             }
             val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -2509,20 +2555,21 @@ class AdDetectService : AccessibilityService() {
         // 처음에는 검은 알약 안에 파란 "AD" 칩과 "광고" 글자를 나란히 넣었는데, 폭이 두 배가 되어
         // 그만큼 광고를 더 가림. 어르신에게 "AD"는 읽어야 할 정보가 아니라 자리만 차지하는 것이라
         // (그 뜻을 아는 사람은 한글 표기도 불필요) 빼고 그 자리에 "광고" 삽입.
-        val badge = TextView(this).apply {
-            text = "광고"
-            setTextColor(Color.WHITE)
-            // 피그마 v2 2-1 Label/Ad: Bold 15 흰 · 높이 31 · 좌우 여백 16 · 바탕 #1F63E0
-            textSize = 15f
-            typeface = Look.bold(this@AdDetectService)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            setPadding(dp(16), 0, dp(16), 0)
-            // 시안의 배지는 **알약** — 네 귀퉁이가 모두 둥긂.
-            background = GradientDrawable().apply {
-                setColor(Look.color(Look.MINT))
-                cornerRadius = dp(BADGE_H).toFloat() / 2f
-            }
+        // 배지와 투터치 안내는 **같은 규격** — 글씨 15 Medium 흰색 · 높이 [BADGE_H] · 좌우 16 ·
+        // 모서리 [BORDER_RADIUS]. 다른 것은 바탕색뿐(배지 파랑/빨강, 안내 검정).
+        val badge = labelChip("광고", Look.color(Look.MINT))
+        val hint = labelChip(TWO_TAP_HINT_TEXT, Color.BLACK).apply { visibility = View.GONE }
+        // 두 칩을 가로 한 줄에. 안내는 배지 오른쪽에 [TWO_TAP_HINT_GAP]만큼 띄워 나란히.
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            addView(badge, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(BADGE_H)
+            ))
+            addView(hint, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(BADGE_H)
+            ).apply { leftMargin = dp(TWO_TAP_HINT_GAP) })
         }
         return FrameLayout(this).apply {
             background = GradientDrawable().apply {
@@ -2532,18 +2579,37 @@ class AdDetectService : AccessibilityService() {
                 // 모서리가 둥글어야 "광고 위에 우리가 얹은 것"으로 읽힘.
                 cornerRadius = dp(BORDER_RADIUS).toFloat()
             }
-            // 배지가 광고 **밖**(테두리 위쪽)으로 나가야 하므로 잘라내지 않음
+            // 행이 광고 폭보다 길어질 수 있으므로(좁은 배너) 잘라내지 않음
             clipChildren = false
             clipToPadding = false
-            // 배지는 항상 첫째 자식으로 부착 (뷰를 재사용하려면 구조가 매번 같아야 함).
-            // 자리는 [layoutBorders]가 결정 — 광고가 화면 맨 위에 붙어 있으면
-            // 위로 올릴 자리가 없어 안으로 들여야 하기 때문.
-            // 피그마 2-1은 배지가 **왼쪽** 위 (테두리 왼쪽에서 8). 위 여백은 [layoutBorders] 담당.
-            addView(badge, FrameLayout.LayoutParams(
+            // 행은 항상 첫째 자식 (뷰를 재사용하려면 구조가 매번 같아야 함).
+            // 행 안의 0번이 "광고" 배지, 1번이 투터치 안내(평소 숨김) — [labelRowOf]·[setTwoTapHint] 참조.
+            // 자리는 [layoutBorders]가 결정. 피그마 2-1은 배지가 **왼쪽** 위 (테두리 왼쪽에서 8).
+            addView(row, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, dp(BADGE_H)
-            ).apply { gravity = Gravity.TOP or Gravity.START; leftMargin = dp(8) })
+            ).apply { gravity = Gravity.TOP or Gravity.START; leftMargin = dp(BADGE_INSET) })
         }
     }
+
+    /** 테두리 위쪽의 칩 하나. 배지("광고")와 투터치 안내가 같은 규격으로 이것을 사용 */
+    private fun labelChip(label: String, fill: Int) = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        // 피그마 v2 2-1 Label/Ad: Bold 15 흰 · 높이 31 · 좌우 여백 16. 굵기는 Bold(700)→Medium(500)으로 한 단계 얇게
+        textSize = 15f
+        typeface = Look.medium(this@AdDetectService)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        setPadding(dp(16), 0, dp(16), 0)
+        // 모서리는 테두리([BORDER_RADIUS])와 같은 반경 — 시안은 알약(높이 절반)이었으나 테두리에 맞춰 통일
+        background = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(BORDER_RADIUS).toFloat()
+        }
+    }
+
+    /** 테두리 뷰 안의 [배지 + 투터치 안내] 행 */
+    private fun labelRowOf(border: FrameLayout) = border.getChildAt(0) as? LinearLayout
 
     private fun beep() {
         val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
