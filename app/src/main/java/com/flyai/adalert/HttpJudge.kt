@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -14,6 +15,11 @@ import java.util.concurrent.Executors
  * 앱의 역할: 주소 하나 POST → {risk, reason, advice} 수신이 전부.
  * 페이지 열기·LLM 호출·API 키 보유는 전부 서버 쪽 —
  * 악성 페이지를 사용자 폰이 직접 요청하지 않음, 키는 APK에 한 글자도 없음.
+ *
+ * ## 응답은 NDJSON 두 줄까지 (`stream: true`)
+ * 서버가 등급을 확정하는 즉시 `{"early":true,"risk":"LOW","site":…}` 한 줄, 설명 문장까지 다 쓰면
+ * 결론 한 줄. 저위험은 쉴드를 걷는 것이 전부라 첫 줄에서 걷고([onEarly]) 둘째 줄로 기록·캐시.
+ * 중·고위험·캐시·실패는 결론 한 줄만. 한 줄씩 읽으므로 서버가 줄을 흘리는 대로 도착
  *
  * 실패(네트워크 없음·시간 초과·서버 오류) → [Risk.UNKNOWN].
  * 차단·열기 결정은 여기서 없음 — UNKNOWN은 쉴드에서
@@ -66,18 +72,23 @@ class HttpJudge : Judge {
         }
     }
 
-    /** 판정은 한 번에 하나(클릭당 1회) → 스레드 하나로 충분 */
-    private val executor = Executors.newSingleThreadExecutor()
+    /**
+     * 요청마다 스레드. 예전엔 하나였는데(클릭당 판정 1회 전제) 지금은 겹침 —
+     * 클릭 즉시 요청과 도착지 재요청([AdDetectService.ClickJudge]), 20초마다 도는 [peek]가
+     * 한 줄에 서면 앞 요청(최대 10초)이 끝날 때까지 뒤 요청이 **출발도 못 함**. 실측(2026-08-23)
+     * 옛 서버 17초 판정 뒤에 선 요청이 그만큼 늦게 나감
+     */
+    private val executor = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
 
-    override fun judge(url: String, clickUrl: String?, done: (Verdict) -> Unit) {
+    override fun judge(url: String, clickUrl: String?, onEarly: ((Verdict) -> Unit)?, done: (Verdict) -> Unit) {
         executor.execute {
-            val verdict = call(url, clickUrl)
+            val verdict = call(url, clickUrl) { early -> main.post { onEarly?.invoke(early) } }
             main.post { done(verdict) }
         }
     }
 
-    private fun call(url: String, clickUrl: String?): Verdict {
+    private fun call(url: String, clickUrl: String?, early: (Verdict) -> Unit): Verdict {
         return try {
             val conn = URL("$BASE_URL/judge").openConnection() as HttpURLConnection
             conn.requestMethod = "POST"
@@ -85,15 +96,33 @@ class HttpJudge : Judge {
             conn.readTimeout = READ_TIMEOUT_MS
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "application/x-ndjson")
             conn.outputStream.use {
-                val body = JSONObject().put("url", url)
+                val body = JSONObject().put("url", url).put("stream", true)
                 // 트래커 href 동봉 — 서버가 광고 식별키를 뽑아 판정과 같이 저장
                 if (clickUrl != null) body.put("click_url", clickUrl)
                 it.write(body.toString().toByteArray())
             }
 
-            val body = conn.inputStream.bufferedReader().readText()
-            val json = JSONObject(body)
+            // 한 줄씩 — 선행 통보 줄은 즉시 전달, 마지막 줄이 결론
+            var last: JSONObject? = null
+            conn.inputStream.bufferedReader().use { reader: BufferedReader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isBlank()) continue
+                    val json = JSONObject(line)
+                    if (json.optBoolean("early")) {
+                        if (json.optString("risk") == "LOW") {
+                            early(Verdict(Risk.LOW, "", "",
+                                site = json.optString("site", "").takeIf { it.isNotEmpty() },
+                                at = json.optString("at", "").takeIf { it.isNotEmpty() }))
+                        }
+                    } else {
+                        last = json
+                    }
+                }
+            }
+            val json = last ?: JSONObject()
             val risk = when (json.optString("risk")) {
                 "LOW" -> Risk.LOW
                 "MEDIUM" -> Risk.MEDIUM
@@ -105,6 +134,7 @@ class HttpJudge : Judge {
                 reason = json.optString("reason", "안전한지 확인하지 못했습니다."),
                 advice = json.optString("advice", "잘 모르겠으면 돌아가세요."),
                 site = json.optString("site", "").takeIf { it.isNotEmpty() },
+                at = json.optString("at", "").takeIf { it.isNotEmpty() },
                 type = json.optString("type", "none"),
             )
         } catch (e: Exception) {

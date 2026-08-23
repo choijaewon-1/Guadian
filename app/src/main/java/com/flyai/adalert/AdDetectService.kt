@@ -188,7 +188,8 @@ class AdDetectService : AccessibilityService() {
 
         /**
          * 광고 클릭 뒤 리다이렉트가 멎기를 기다리는 시간. 이 시간 동안 주소가 안 바뀌면
-         * 최종 목적지로 보고 판정. 실측 홉 간격: 204ms·784ms.
+         * 최종 목적지로 보고 서버 답과 대조([ClickJudge.settle]). 요청 자체는 클릭 즉시
+         * ([WebNode.earlyJudgeTarget]이 허락하는 주소일 때). 실측 홉 간격: 204ms·784ms.
          */
         const val REDIRECT_SETTLE_MS = 900L
 
@@ -384,6 +385,7 @@ class AdDetectService : AccessibilityService() {
             this,
             onLeave = {
                 pendingJudge?.let { handler.removeCallbacks(it) }
+                clickJudge?.cancel()
                 // 다른 앱에 끌려온 것이면 한 번으로는 탈출 불가 —
                 // "한 번 더 누르면 종료"인 앱이 있어 화면이 그대로일 때만 재시도.
                 val leaves = nav.leavesApp
@@ -393,7 +395,10 @@ class AdDetectService : AccessibilityService() {
             // "그냥 두기"는 **안내를 끄지 않음.** 쉴드가 걷힌 자리를 기존 버튼 막대가
             // 이어받아야 하기 때문 — 페이지를 보겠다는 것이지 나갈 길을 버리겠다는 뜻 아님.
             // 판정만 취소. 사용자가 이미 결정했으니 서버를 부를 이유 없음.
-            onStay = { pendingJudge?.let { handler.removeCallbacks(it) } },
+            onStay = {
+                pendingJudge?.let { handler.removeCallbacks(it) }
+                clickJudge?.cancel()
+            },
         )
     }
 
@@ -548,8 +553,11 @@ class AdDetectService : AccessibilityService() {
      */
     @Volatile private var shieldDoneSite: String? = null
 
-    /** 리다이렉트가 멎기를 기다리는 판정 요청. 새 홉이 오면 취소하고 재예약 */
+    /** 리다이렉트가 멎기를 기다리는 도착지 대조. 새 홉이 오면 취소하고 재예약 */
     private var pendingJudge: Runnable? = null
+
+    /** 진행 중인 클릭의 판정. 메인 스레드 전용 */
+    private var clickJudge: ClickJudge? = null
 
     /** 광고 영역 안에서 클릭이 일어난 시각 */
     @Volatile private var adClickedAt = 0L
@@ -1235,35 +1243,125 @@ class AdDetectService : AccessibilityService() {
             return
         }
 
+        val newClick = !shield.isShowing
         shield.showAnalyzing(url)
 
-        // **판정은 주소가 멎은 뒤에 한 번만.**
+        // **요청은 클릭 즉시, 대조는 주소가 멎은 뒤.**
         //
         // 광고 클릭은 거의 언제나 추적 리다이렉트 경유. 실측(2026-08-15, 네이트 → 오늘의집):
         // link.ohou.se → ohouse.airbridge.io → ohou.se 를 1초 안에 세 번 경유.
-        // 홉마다 판정을 걸면 서버 호출이 세 배가 되고, 정작 판정 대상이 사용자가 보게 될
-        // **최종 목적지**가 아니라 거쳐 가는 추적 주소가 됨.
+        // 예전에는 주소가 [REDIRECT_SETTLE_MS] 동안 안 바뀌어야 요청 — 그 시간이 통째로 대기.
+        // 서버 fetch_chain이 리다이렉트(HTTP·JS·meta)를 끝까지 따라가므로 첫 홉으로 바로 요청하고,
+        // 주소가 멎으면 [ClickJudge.settle]에서 도착 사이트와 대조 — 다르면 그때 도착지로 재요청.
+        // 단, 첫 홉이 트래커·광고망이면 보내지 않음([WebNode.earlyJudgeTarget]) — 서버가 열면 클릭 중복 집계.
         //
-        // 덮는 것은 이미 첫 홉에서 완료(실측 231ms) → 미뤄도 사용자는 보호된 상태.
-        // 리다이렉트가 계속되면 판정이 계속 밀리는데, 그때는 쉴드 자신의 8초 상한이 받아
+        // 덮는 것은 이미 첫 홉에서 완료(실측 231ms) → 사용자는 보호된 상태.
+        // 리다이렉트가 계속되면 대조가 계속 밀리는데, 그때는 쉴드 자신의 12초 상한이 받아
         // "확인하지 못했습니다"로 전환.
         pendingJudge?.let { handler.removeCallbacks(it) }
-        // **누른 광고의 href를 판정과 함께 전송.** 판정 대상(url)은 리다이렉트가 끝난
-        // 도착지라 트래커의 광고 식별번호 없음 — href가 같이 가야 서버가
-        // "이 광고 = 이 판정" 매핑을 남기고, 이후 같은 광고를 클릭 없이 식별.
+        // **누른 광고의 href를 판정과 함께 전송.** 서버가 "이 광고 = 이 판정" 매핑을 남기고,
+        // 이후 같은 광고를 클릭 없이 식별.
         val clickUrl = clickId
-        val request = Runnable {
-            // 판정이 오는 사이에 사용자가 또 다른 페이지로 갔을 수 있음. 그때 도착한 답은
-            // **다른 페이지의 판정**이므로 폐기 — 안 그러면 A의 "안전합니다"가 B 위에 뜸.
-            judge.judge(url, clickUrl) { verdict ->
-                if (shield.isShowingFor(url)) shield.show(verdict)
-                // 방금 붙은 판정을 사전 표시에도 반영 — 같은 광고주의 광고가 곧바로 색 획득
-                if (verdict.risk != Risk.UNKNOWN) refreshMarks()
-                report(verdict, url)
+        // 같은 클릭의 다음 홉이면 진행 중인 것을 이어 씀. 새 클릭·이미 끝난 것이면 새로 시작
+        val current = clickJudge?.takeIf { !newClick && !it.finished }
+            ?: ClickJudge(url, clickUrl).also { clickJudge = it; it.start() }
+        val settle = Runnable { current.settle(url) }
+        pendingJudge = settle
+        handler.postDelayed(settle, REDIRECT_SETTLE_MS)
+    }
+
+    /**
+     * 클릭 한 번의 판정 진행. 메인 스레드 전용.
+     *
+     * 첫 홉 주소로 즉시 요청([start]) → 주소가 멎으면 도착지와 대조([settle]):
+     *  - 도착지가 첫 홉 그대로, 또는 서버가 실제 도착한 사이트([Verdict.at])가 폰의 도착 사이트와 같음
+     *    → 그 답 채택. 폰이 본 것과 서버가 따라간 곳이 같으므로 예전(도착지로 요청)과 판정 입력 동일
+     *  - 다름(앱 딥링크·UA 분기로 서버가 다른 곳에 도착) 또는 미수신 → 도착지로 재요청 — 예전 경로
+     *  - 첫 홉이 트래커라 즉시 요청을 못 했으면([WebNode.earlyJudgeTarget] null) 도착지로 요청 — 예전 경로
+     * 답과 도착이 어느 순서로 와도 한 번만 결론([reconcile]).
+     *
+     * **저위험 선행 통보**([Judge.judge]의 onEarly): 서버가 등급을 확정하면 문장 전에 먼저 옴.
+     * 같은 대조 기준을 통과하면 쉴드만 먼저 걷음([provisional]) — 기록·캐시·사전 표시는 결론이 맡음.
+     */
+    private inner class ClickJudge(private val firstUrl: String, private val clickUrl: String?) {
+        private var early: Verdict? = null
+        private var earlyDone = false
+        private var provisional: Verdict? = null
+        private var settledUrl: String? = null
+        var finished = false
+            private set
+
+        fun start() {
+            val target = WebNode.earlyJudgeTarget(firstUrl)
+            if (target == null) {
+                // 트래커·광고망 — 미리 열면 클릭 중복 집계. 주소가 멎은 뒤 도착지로 요청
+                Log.i(TAG, "첫 홉이 트래커라 즉시 요청 생략: $firstUrl")
+                earlyDone = true
+                return
+            }
+            judge.judge(target, clickUrl, onEarly = { v -> onProvisional(v) }) { v ->
+                earlyDone = true
+                early = v
+                settledUrl?.let { reconcile(it) }
             }
         }
-        pendingJudge = request
-        handler.postDelayed(request, REDIRECT_SETTLE_MS)
+
+        fun settle(url: String) {
+            if (finished) return
+            settledUrl = url
+            provisional?.let { applyProvisional(it, url) }
+            if (earlyDone) reconcile(url)
+        }
+
+        /** 사용자가 떠나거나 머물기로 결정 — 판정 결과 불필요 */
+        fun cancel() { finished = true }
+
+        private fun usable(v: Verdict?, url: String): Boolean {
+            if (v == null || v.risk == Risk.UNKNOWN) return false
+            val site = WebNode.hostOf(url)?.let { WebNode.siteOf(it) }
+            // 대조는 at(실제 도착지) 우선 — site는 공용 호스팅이면 비어 있어 대조 불가
+            val arrived = v.at ?: v.site
+            return url == firstUrl || (arrived != null && arrived == site)
+        }
+
+        private fun onProvisional(v: Verdict) {
+            if (finished) return
+            provisional = v
+            settledUrl?.let { applyProvisional(v, it) }
+        }
+
+        private fun applyProvisional(v: Verdict, url: String) {
+            provisional = null
+            if (finished || v.risk != Risk.LOW || !usable(v, url)) return
+            // 저위험 = 쉴드 해제가 전부. 문장(reason·advice)은 저위험 화면에 쓰이지 않음
+            Log.i(TAG, "저위험 선행 통보 → 쉴드 먼저 걷음 site=${v.site}")
+            if (shield.isShowingFor(url)) shield.show(v)
+        }
+
+        private fun reconcile(url: String) {
+            if (finished) return
+            finished = true
+            val v = early
+            if (usable(v, url)) {
+                Log.i(TAG, "첫 홉 판정 채택 site=${v?.site} 도착=${WebNode.hostOf(url)?.let { WebNode.siteOf(it) }}")
+                deliver(v!!, url)
+            } else {
+                Log.i(TAG, "도착지로 요청 (첫 홉 답 site=${v?.site} risk=${v?.risk})")
+                judge.judge(url, clickUrl, onEarly = { e ->
+                    if (e.risk == Risk.LOW && shield.isShowingFor(url)) shield.show(e)
+                }) { deliver(it, url) }
+            }
+        }
+
+        private fun deliver(verdict: Verdict, url: String) {
+            // 판정이 오는 사이에 사용자가 또 다른 페이지로 갔을 수 있음. 그때 도착한 답은
+            // **다른 페이지의 판정**이므로 폐기 — 안 그러면 A의 "안전합니다"가 B 위에 뜸.
+            // 선행 통보로 이미 걷혔으면 isShowingFor가 false — 두 번 표시 없음
+            if (shield.isShowingFor(url)) shield.show(verdict)
+            // 방금 붙은 판정을 사전 표시에도 반영 — 같은 광고주의 광고가 곧바로 색 획득
+            if (verdict.risk != Risk.UNKNOWN) refreshMarks()
+            report(verdict, url)
+        }
     }
 
     /**
@@ -1281,7 +1379,9 @@ class AdDetectService : AccessibilityService() {
 
         // 클릭 이벤트가 없는 광고(쿠팡 딥링크 실측)도 직전 화면의 유일 광고 폴백으로 잡힌
         // 값 — 스캔 시점에 캡처해서 수신. 시간 창은 clickedHref 안에 있음.
-        val target = clickHref
+        // 구글 광고면 `adurl=` 안의 목적지로 — 클릭 링크(aclk)를 서버가 다시 열면 클릭 중복 집계 +
+        // 리다이렉트 추적 시간(실측 2026-08-23: 유튜브 앱으로 넘어간 구글 광고 17초). 트래커면 예전대로 href
+        val target = clickHref?.let { WebNode.earlyJudgeTarget(it) ?: it }
         if (target == null) {
             shield.showAppJump(key, appLabelOf(pkg))
             shield.markApp(pkg)
@@ -1292,7 +1392,10 @@ class AdDetectService : AccessibilityService() {
         pendingJudge?.let { handler.removeCallbacks(it) }
         // 앱 전환에는 리다이렉트 홉 없음(주소는 클릭 순간에 이미 확정) — 디바운스 없이 즉시 요청.
         // 식별자를 딸려 보내야 서버가 "이 광고 = 이 판정" 매핑을 남김 (쿠팡 소재 이미지 등).
-        judge.judge(target, clickId) { verdict ->
+        // 저위험 선행 통보면 문장 전에 쉴드부터 걷음
+        judge.judge(target, clickId, onEarly = { e ->
+            if (e.risk == Risk.LOW && shield.isShowingFor(target)) shield.show(e)
+        }) { verdict ->
             if (shield.isShowingFor(target)) shield.show(verdict)
             if (verdict.risk != Risk.UNKNOWN) refreshMarks()
             report(verdict, target)
