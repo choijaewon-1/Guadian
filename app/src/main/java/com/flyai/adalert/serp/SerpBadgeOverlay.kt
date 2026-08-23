@@ -29,7 +29,7 @@ import android.widget.FrameLayout
  * 알림은 눈에 띄기만, 설명은 원할 때.
  *
  * ## 광고 테두리와 동일 규격
- * 두께·모서리·색을 광고 감지 쪽(`AdDetectService.BORDER_W`·`BORDER_RADIUS`,
+ * 두께·모서리·색을 광고 감지 쪽(`Look.AD_BORDER_W`·`Look.AD_BORDER_RADIUS`,
  * `Look.DANGER`)과 일치. 한 화면에 두 표시 동시 가능 — 생김새 다르면 서로 다른 경고로 오독.
  *
  * import 대신 **옮겨 적기** — 패키지 밖 클래스 미참조 원칙 ([SerpFeature] 참고).
@@ -38,10 +38,10 @@ import android.widget.FrameLayout
 class SerpBadgeOverlay(private val context: Context) {
 
     private companion object {
-        /** 광고 테두리와 같은 두께 (`AdDetectService.BORDER_W`) */
+        /** 광고 테두리와 같은 두께 (`Look.AD_BORDER_W`) — 사용자 설정은 따르지 않음 */
         const val BORDER_W_DP = 4f
 
-        /** 광고 테두리와 같은 모서리 (`AdDetectService.BORDER_RADIUS`) */
+        /** 광고 테두리와 같은 모서리 (`Look.AD_BORDER_RADIUS`) */
         const val BORDER_RADIUS_DP = 6
 
         /**

@@ -199,9 +199,8 @@ class AdDetectService : AccessibilityService() {
          */
         const val AD_CLICK_WINDOW_MS = 6_000L
 
-        /** 테두리 두께와 모서리 — 피그마 v2 2-1 AdArea/Outline은 4px · 반경 12. 반경은 덜 둥글게 6으로 조정 */
-        const val BORDER_W = 4f
-        const val BORDER_RADIUS = 6
+        /** 테두리 두께·모서리는 [Look]이 보유 — 내 정보 화면([MeActivity])도 같은 값을 봐야 함 */
+        const val BORDER_RADIUS = Look.AD_BORDER_RADIUS
 
         /**
          * 가드 알림(화면 아래 조각)이 떠 있는 시간. 주의 광고의 "한 번 더 누르면
@@ -2399,6 +2398,22 @@ class AdDetectService : AccessibilityService() {
     private fun twoTouchOn() =
         getSharedPreferences("settings", MODE_PRIVATE).getBoolean("twotouch", true)
 
+    /**
+     * 테두리 두께(dp). 사용자가 [MeActivity]에서 정한 값 — 없으면 [Look.AD_BORDER_W].
+     *
+     * 매번 읽는다. 설정이 바뀌면 다음 스캔(200ms)에 곧바로 반영되어야 하고,
+     * SharedPreferences는 메모리 캐시라 읽기가 싸다.
+     */
+    private fun borderW() = getSharedPreferences("settings", MODE_PRIVATE)
+        .getInt(Look.AD_BORDER_KEY, Look.AD_BORDER_W)
+        .coerceIn(Look.AD_BORDER_W, Look.AD_BORDER_MAX)
+
+    /**
+     * 두께에 맞춘 모서리 반경. 반경이 두께보다 작으면 모서리가 안쪽으로 뭉개져
+     * 각진 것처럼 보인다 — 두꺼워질 때만 따라 키우고 기본 두께에서는 [BORDER_RADIUS] 그대로.
+     */
+    private fun borderRadius(w: Int) = maxOf(BORDER_RADIUS, w)
+
     /** 투터치 통과 허락의 만료. 다음 스캔(200ms)이 가드 복원 */
     private val expirePass = Runnable { revokePass() }
 
@@ -2711,9 +2726,15 @@ class AdDetectService : AccessibilityService() {
         val tone = Look.tone(if (mark == "HIGH") mark else null)
         val color = tone.line
         val label = tone.label
-        if (v.tag == label) return
-        v.tag = label
-        (v.background as GradientDrawable).setStroke(dp(BORDER_W), Look.color(color))
+        // 두께도 열쇠에 넣는다 — 라벨만 보면 설정을 바꿔도 이 조기 반환에 걸려 반영이 안 된다
+        val w = borderW()
+        val key = "$label/$w"
+        if (v.tag == key) return
+        v.tag = key
+        (v.background as GradientDrawable).apply {
+            setStroke(dp(w), Look.color(color))
+            cornerRadius = dp(borderRadius(w)).toFloat()
+        }
         val badge = labelRowOf(v)?.getChildAt(0) as? TextView ?: return
         badge.text = label
         // 피그마 v2의 배지는 **꽉 찬 상태색 알약에 흰 글씨** (2-1 Label/Ad #1F63E0 · 2-12 Chip
@@ -2797,13 +2818,14 @@ class AdDetectService : AccessibilityService() {
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(BADGE_H)
             ).apply { leftMargin = dp(TWO_TAP_HINT_GAP) })
         }
+        val w = borderW()
         return FrameLayout(this).apply {
             background = GradientDrawable().apply {
-                setStroke(dp(BORDER_W), Look.color(Look.UNKNOWN))
+                setStroke(dp(w), Look.color(Look.UNKNOWN))
                 setColor(Color.TRANSPARENT)
                 // 시안의 강조 상자와 같은 둥근 모서리. 광고 자체는 각진 사각형이라
                 // 모서리가 둥글어야 "광고 위에 우리가 얹은 것"으로 읽힘.
-                cornerRadius = dp(BORDER_RADIUS).toFloat()
+                cornerRadius = dp(borderRadius(w)).toFloat()
             }
             // 행이 광고 폭보다 길어질 수 있으므로(좁은 배너) 잘라내지 않음
             clipChildren = false
