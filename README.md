@@ -142,7 +142,7 @@ GuADian
 | `/notify` | POST | FCM 발송 (보호자 알림) |
 | `/recent` | GET | 최근 판정 HTML (인증 없음 — 실사용 전 잠금) |
 
-`/judge` 요청·응답 (`click_url`은 누른 광고의 href — 선택):
+`/judge` 요청·응답 (`click_url`은 누른 광고의 href · `fresh`는 캐시 건너뛰기 · `stream`은 NDJSON 스트리밍 — 셋 다 선택):
 
 ```jsonc
 // POST /judge
@@ -151,11 +151,18 @@ GuADian
 // 200
 { "risk": "HIGH", "type": "blocklist", "reason": "악성 사이트로 신고된 곳이에요.",
   "advice": "들어가지 마시고 돌아가세요.", "site": "unknown-download.site" }
+
+// POST /judge  { ..., "stream": true }  → 200 application/x-ndjson, 한 줄씩
+{ "early": true, "risk": "LOW", "site": "shop.example" }   // 등급 확정 즉시 (저위험만) — 앱은 여기서 쉴드를 걷음
+{ "risk": "LOW", "type": "none", "reason": "...", "advice": "...", "site": "shop.example" }   // 결론
 ```
 
 - `risk`: `LOW` · `MEDIUM` · `HIGH` · `UNKNOWN`
 - `type`: `impersonation` · `credentials` · `apk` · `personal_info` · `payment` · `urgency` · `investment` · `contentfarm` · `unverifiable` · `blocklist` · `none`
 - `/peek`은 `{ "urls": [...] }`(최대 20) → `{ url: risk | null }`
+- 시간 예산: 서버 7.5초(미리 모으기 ≤4.5초 → Claude → 잔여 2.5초 미만이면 도구 없이 판정 강제) · 앱 "확인 중" 상한 12초.
+  페이지 읽기는 홉 합산 3.5초·300KB에서 끊음. 도메인 등록일(RDAP)은 백그라운드 조회 — 첫 판정엔 없고 다음 판정부터 반영(.kr은 조회 없음)
+- 앱은 클릭 **즉시** 첫 홉 주소로 요청하고(트래커·광고망이면 생략) 주소가 멎으면 답의 `site`와 도착 사이트를 대조 — 다르면 도착지로 재요청
 
 ---
 
@@ -168,6 +175,8 @@ GuADian
 | `DB_PATH` | `/home/judgments.db` (`/home` 없으면 `judgments.db`) | SQLite (판정 캐시 · 차단 목록) |
 | `FIREBASE_SA_PATH` | `/home/firebase-sa.json` | FCM 서비스 계정 키 |
 | `JUDGE_AGENT` | `1` | `0`이면 도구 없는 1회 판정 |
+| `JUDGE_ONESHOT` | `1` | 미리 모은 것만으로 **왕복 1회** 판정 (`/health`의 `mode`). `0`이면 에이전트가 도구를 더 쓰는 모드 — eval 42건(2026-08-24): 왕복 1회 33/42·중앙값 3.8s ↔ 에이전트 32/42·4.4s |
+| `JUDGE_LLM_STREAM` | `0` | `1`이면 Claude 호출을 스트리밍해 저위험 등급이 확정되는 즉시 앱에 선행 통보(`early` 줄). Azure에서 호출이 간헐적으로 멈추는 문제 확인 전까지 꺼 둠 — 켜면 첫 이벤트가 늦을 때 일반 호출로 자동 대체 |
 | `PREJUDGE_DAILY_CAP` | `300` | 클릭 전 판정 하루 상한 — 목적지가 확실한 광고만 대상 (버튼을 눌러야 나타나는 피싱은 클릭 전 탐지 불가) |
 
 ---
@@ -198,8 +207,12 @@ cd server
 python test_agent.py                  # 에이전트 단위 (로컬 가짜 페이지)
 python test_prejudge.py               # 클릭 전 판정
 python smoke.py [llm]                 # 배포 전 동작 확인 (llm: Claude 호출까지)
+python smoke_stream.py                # /judge 스트리밍(NDJSON) 줄 순서
 python eval.py --server http://127.0.0.1:8000   # 라벨 URL 묶음 정확도
+python eval.py --server ... --fresh --stream    # 캐시 없이 — 소요 시간·저위험 선행 통보 시각 (LLM 비용 발생)
 ```
+
+에이전트 ↔ 왕복 1회(`JUDGE_ONESHOT=1`) 비교는 같은 eval 세트를 두 서버에 각각 `--fresh`로 돌려 맞춤·오탐·소요를 나란히 놓고 판단
 
 ---
 

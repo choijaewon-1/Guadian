@@ -56,7 +56,8 @@ az webapp deploy -n adalert-judge -g adalert-rg --src-path ../deploy.zip --type 
 | :-: | :-- | :-- |
 | 1 | `curl .../health` | `{"ok":true, "push":true, "blocklist":26만+}` |
 | 2 | `curl .../recent` | 표 머리글이 `시각 · 판정 · 유형 · 이유 · 소요 · 주소` |
-| 3 | `python eval.py --server https://adalert-judge.azurewebsites.net` | 판정이 돌아옴 |
+| 3 | `python eval.py --server https://adalert-judge.azurewebsites.net` | 판정이 돌아옴 · 맞춤 수가 직전 배포와 같거나 높음 |
+| 4 | 같은 명령에 `--fresh --stream` | 캐시 없이 새 판정 — 소요 중앙값·p90·12초 초과 건수 (2026-08-24 기준: 맞춤 33/42 · 중앙값 3.8s · p90 5.7s · 최대 7.2s · 12초 초과 0 — 왕복 1회 모드) · 저위험 선행 통보가 결론보다 먼저 오는지 |
 
 `push`가 `false`면 Firebase 키를 못 찾은 것 — [3장](#3-건드리면-안-되는-것) 참고
 
@@ -69,7 +70,7 @@ az webapp deploy -n adalert-judge -g adalert-rg --src-path ../deploy.zip --type 
 | 경로 | 무엇 | 지워지면 |
 | :-- | :-- | :-- |
 | `/home/home/firebase-sa.json` | FCM 서비스 계정 키 | 보호자 알림 전부 중단 (`/health`의 `push`가 `false`) |
-| `/home/judgments.db` | 판정 기록 · 차단 목록 캐시 | 판정 캐시 소멸 → 같은 광고를 매번 LLM에 재질의 |
+| `/home/judgments.db` | 판정 기록 · 차단 목록 캐시 · 도메인 등록일 | 판정 캐시 소멸 → 같은 광고를 매번 LLM에 재질의 |
 
 서비스 계정 키는 **비밀번호에 준하는 값**. 저장소에 커밋 금지(`.gitignore` 등재), 로컬에도 남기지 말 것
 
@@ -99,6 +100,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 | 판정이 전부 `UNKNOWN` | `ANTHROPIC_API_KEY` 유효한지 |
 | 고친 코드가 반영 안 됨 | `/recent` 표 머리글로 어느 코드가 도는지 확인 · 배포 이력의 `active` 확인 |
 | 배포는 됐는데 500 | `SCM_DO_BUILD_DURING_DEPLOYMENT=true`인지 (`requirements.txt` 미설치 시 import 실패) |
+| 판정이 10초 넘게 걸림 | `/recent` 소요 열 · 경로에 `예산 소진(미실행)`이 잦으면 페이지 수신이 느린 것 — 서버 코드가 아니라 착지 사이트 문제 |
+| 저위험인데 앱이 문장까지 기다림 | `curl -N -d '{"url":...,"stream":true}' .../judge`로 첫 줄이 둘째 줄보다 먼저 오는지 — 한꺼번에 오면 프록시가 응답을 모으는 것(App Service 설정 확인) |
+| 한 사이트의 판정이 다른 광고에 붙음 | 여러 광고주가 경로만 다르게 쓰는 호스팅(mapy.co.kr류) → `main.py`의 `SHARED_SITES`에 추가 |
 
 배포 이력
 
