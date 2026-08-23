@@ -42,7 +42,7 @@ class SerpBadgeOverlay(private val context: Context) {
         const val BORDER_W_DP = 4f
 
         /** 광고 테두리와 같은 모서리 (`AdDetectService.BORDER_RADIUS`) */
-        const val BORDER_RADIUS_DP = 12
+        const val BORDER_RADIUS_DP = 6
 
         /**
          * 광고 테두리의 '위험' 색 (`Look.DANGER`).
