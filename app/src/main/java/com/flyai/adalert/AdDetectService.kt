@@ -1853,9 +1853,8 @@ class AdDetectService : AccessibilityService() {
             // **화면에 잡힌 광고를 전부 처리.** 하나만 누르면 나머지가 그대로
             // 남아, 사용자는 같은 버튼을 광고 수만큼 다시 눌러야 함.
             //
-            // 누를 X가 있는 광고는 누르고, **없는 광고는 그 자리를 가림.** 한 화면에
-            // 둘이 섞여 있는 일이 흔함(앱 내장 광고 + 웹 배너). 누를 수 있는 것만
-            // 처리하면 나머지는 그대로 남아 "다 닫혔다"가 거짓말이 됨.
+            // 누를 X가 있는 광고만 누름. X 없는 광고는 그대로 두고 테두리 표시만 유지
+            // (2026-08-24 결정 — 가리지 않음). 실측: 한 화면 3개 중 X 있는 1개만 닫힘.
             // 사용자가 기다리는 순간이라 예산을 넉넉히 배정 ([PRESS_TIME_BUDGET_MS])
             val budget = ActionBudget(PRESS_NODE_BUDGET, PRESS_TIME_BUDGET_MS)
             val slots = runCatching { findAdActionSlots(root, regions, budget) }
@@ -1879,7 +1878,7 @@ class AdDetectService : AccessibilityService() {
             // spec.md 4 · 닫았으면 그렇게 안내. 아무 말 없이 광고만 사라지면 무슨 일이
             // 일어난 것인지 전달 안 됨.
             if (done > 0) handler.post {
-                showNotice("✓", "광고를 닫았어요", "광고의 닫기 버튼을 대신 눌렀어요", Look.MINT)
+                showNotice("✓", "광고를 닫았어요", "닫히지 않는 광고는 그대로 두었어요", Look.MINT)
             }
         }
     }

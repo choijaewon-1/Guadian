@@ -322,7 +322,7 @@ object AdRules {
 
     // ── 플랫폼이 이미 제공하는 컨트롤 ──────────────────────────────────────────
     val skipWords = listOf("건너뛰기", "skip ad", "skip ads", "광고 건너뛰기")
-    val closeWords = listOf("btn_close", "close_btn", "ad_close", "xbtn", "광고 닫기", "광고 숨기기")
+    val closeWords = listOf("btn_close", "close_btn", "close_button", "ad_close", "xbtn", "광고 닫기", "광고 숨기기")
 
     /**
      * 구글 광고(GPT/애드센스)가 배너 구석에 다는 닫기 버튼의 id. **부분 일치 금지** —
