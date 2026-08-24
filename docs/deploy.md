@@ -3,6 +3,7 @@
 `server/` 코드를 Azure App Service에 올리는 방법
 
 - 서버 코드 [[server/main.py]](../server/main.py)
+- 판정 기준 [[judge.md]](judge.md)
 - Firebase 설정 [[firebase.md]](firebase.md)
 
 ### Table of Contents
