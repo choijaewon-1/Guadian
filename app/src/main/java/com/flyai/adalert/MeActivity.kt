@@ -319,10 +319,20 @@ class MeActivity : Activity() {
         val bar = SeekBar(this).apply {
             this.max = max - min
             progress = now - min
-            // 어르신 손가락에 맞춰 손잡이를 키움 (기본 손잡이는 약 20dp)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                thumb?.setTint(Look.color(Look.MINT))
+            // 어르신 손가락에 맞춰 손잡이를 기본(실측 약 14dp)의 두 배로 키운다.
+            // 트랙 채운 색과 같은 파랑이라 오른쪽으로 갈수록 묻히므로 흰 테를 둘러 구분한다
+            val knob = dp(if (big) 32 else 28)
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Look.color(Look.MINT))
+                setStroke(dp(3), Color.WHITE)
+                setSize(knob, knob)
             }
+            // setThumb()은 손잡이가 트랙 양 끝에 반씩 걸치도록 offset을 폭의 절반으로 잡는다.
+            // 좌우 여백이 0이라 걸친 만큼 뷰 밖으로 나가 반원으로 잘렸다 — 0으로 되돌려
+            // 트랙 안쪽에 세운다 (이슈 #14 후속). 여백을 주는 대신 이 방법을 쓴 이유는
+            // 트랙 양 끝이 위 제목·설명 글과 같은 세로선에 맞아야 하기 때문
+            thumbOffset = 0
             setPadding(0, dp(8), 0, dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
