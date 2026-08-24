@@ -958,9 +958,10 @@ class AdDetectService : AccessibilityService() {
                     val host = WebNode.hostOf(AddressBar.urlOf(root)) ?: result.pageHost
                     Log.i(TAG, "다운로드 감지 name=$name from=${host ?: "모름"}")
                     handler.post { shield.showApkRisk(name, host) }
+                    // 차단 화면(돌아가기만)이 설치를 막으므로 blocked=true (이슈 #46)
                     Family.logEvent(
                         this, "HIGH", "출처를 알 수 없는 설치 파일을 내려받았습니다: $name",
-                        host, type = "apk"
+                        host, type = "apk", blocked = true
                     )
                 }
             }
@@ -1464,7 +1465,13 @@ class AdDetectService : AccessibilityService() {
         // spec.md 3 · 일반 광고는 기록도, 화면 표시도 없음 (이슈 #41 — 막대도 앱 이동 전용).
         if (v.risk == Risk.LOW) return
         if (v.risk != Risk.MEDIUM && v.risk != Risk.HIGH) return
-        Family.logEvent(this, v.risk.name, v.reason, WebNode.hostOf(url), v.type)
+        // HIGH는 쉴드가 「돌아가기」만 주고 덮으므로 **진행되지 않은 것이 사실** —
+        // blocked=true로 남긴다. MEDIUM은 사용자가 「그래도 보기」를 고를 수 있어 false.
+        // 안 그러면 리포트가 "차단 0건" 아래 "고위험 N건 자동 차단"을 보여준다 (이슈 #46)
+        Family.logEvent(
+            this, v.risk.name, v.reason, WebNode.hostOf(url), v.type,
+            blocked = v.risk == Risk.HIGH
+        )
     }
 
     /**

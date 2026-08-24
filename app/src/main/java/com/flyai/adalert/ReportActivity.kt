@@ -72,8 +72,9 @@ class ReportActivity : Activity() {
         val week = ReportStats.week(all, 0)
         val prev = ReportStats.week(all, 1)
 
-        val blocked = week.count { it.blocked }
-        val checked = week.count { !it.blocked }
+        // 차단 = 진행이 실제로 멈춘 것 ([Family.Event.stopped] — 옛 기록 보정 포함)
+        val blocked = week.count { it.stopped }
+        val checked = week.count { !it.stopped }
         val todo = week.count { !it.done }
         val doneN = week.count { it.done }
         val high = week.count { it.risk == "HIGH" }

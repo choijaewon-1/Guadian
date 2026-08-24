@@ -188,7 +188,7 @@ class ReportDetailActivity : Activity() {
     /** 카드 둘째 줄 — 횟수 · 유형 · 확인 잔여 여부 */
     private fun summary(site: ReportStats.Site): String = buildString {
         append("${ReportStats.riskLabel(site.worst)} ${site.count}회 · ${site.kind}")
-        if (site.events.any { it.blocked }) append(" · 이동 전에 막았어요")
+        if (site.events.any { it.stopped }) append(" · 이동 전에 막았어요")
         if (site.todo > 0) append("\n보호자 확인이 ${site.todo}건 남아 있어요")
         else append("\n보호자 확인이 끝났어요")
     }
