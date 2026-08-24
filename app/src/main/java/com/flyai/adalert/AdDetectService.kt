@@ -1924,13 +1924,17 @@ class AdDetectService : AccessibilityService() {
             y = if (clear) dp(90) else dp(20)
         }
         if (controls == null) {
-            controls = LinearLayout(this).apply {
+            val made = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(dp(10), dp(10), dp(10), dp(10))
             }
-            windowManager.addView(controls, params)
+            // 창 추가 실패 = 서비스 창 토큰이 잠깐 무효(재바인딩 중). 이번 회차만 건너뜀 — 다음 스캔이 재시도.
+            // 실측 2026-08-24: BadTokenException으로 프로세스 사망 → 안드로이드가 접근성 서비스 자동 해제
+            runCatching { windowManager.addView(made, params) }
+                .onFailure { Log.w(TAG, "막대 창을 띄우지 못했다: $it"); return }
+            controls = made
         } else {
-            windowManager.updateViewLayout(controls, params)
+            runCatching { windowManager.updateViewLayout(controls, params) }
         }
         val bar = controls ?: return
         val want = if (isBack) 1 else 2
@@ -2722,19 +2726,24 @@ class AdDetectService : AccessibilityService() {
     /** 각 광고 영역에 테두리 + 배지를 표시 (터치 통과). 색은 사전 조회 결과 기준 */
     private fun showBorders(regions: List<Rect>, marks: List<String?> = emptyList()) {
         val group = overlay ?: FrameLayout(this).also {
-            overlay = it
             // 테두리 뷰마다 배지가 자기 경계 위쪽으로 돌출. 여기서 잘라내면
             // 자식(테두리 뷰)의 그리기가 그 뷰 경계에서 잘려 배지가 통째로 소실.
             it.clipChildren = false
-            windowManager.addView(it, WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            ))
+            // 창 추가 실패 = 서비스 창 토큰이 잠깐 무효(재바인딩 중). 이번 회차만 건너뜀 — 다음 스캔이 재시도.
+            // [overlay]는 성공한 뒤에만 기록 — 붙지 않은 뷰를 기억하면 이후 갱신·제거가 또 실패.
+            // 실측 2026-08-24: BadTokenException으로 프로세스 사망 → 안드로이드가 접근성 서비스 자동 해제
+            runCatching {
+                windowManager.addView(it, WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ))
+            }.onFailure { Log.w(TAG, "테두리 창을 띄우지 못했다: $it"); return }
+            overlay = it
         }
         // 개수가 같으면 뷰를 그대로 두고 자리만 변경.
         // 매번 removeAllViews로 다 지웠다 다시 만들면 그 자체가 깜빡임이 됨.
