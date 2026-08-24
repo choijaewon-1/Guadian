@@ -19,8 +19,10 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.flyai.adalert.R
 import kotlin.math.hypot
 
 /**
@@ -47,26 +49,31 @@ internal class SerpGuard(
 ) {
 
     private companion object {
-        // ── Look에서 옮겨 적은 값 (com.flyai.adalert.Look) ──
-        const val MINT = "#5A5A5A"
-        const val CARD = "#FFFFFF"
-        const val LINE = "#D8DEE4"
-        const val INK = "#13171B"
-        const val INK_BODY = "#202428"
-        const val INK_SOFT = "#666F78"
-        const val INK_FAINT = "#8F969D"
-        const val ON_MINT = "#FFFFFF"
-        const val GRABBER = "#ECEEF1"
-        const val DANGER = "#D32F2F"
-        const val DANGER_TINT = "#FFEBEE"
-        const val DANGER_LINE = "#EF9A9A"
-        // 주의(주황) — 광고 쪽 Look.WARN 계열과 같은 값
-        const val WARN = "#F57C00"
-        const val WARN_TINT = "#FFF3E0"
-        const val WARN_LINE = "#FFCC80"
 
         /** 관문 최소 칸 높이 — 손끝보다 작으면 오조작 유발 */
         const val MIN_GUARD_DP = 24
+
+        // ── 등급별 고정 문구 (이슈 #35) ────────────────────────────────────
+        /**
+         * 광고 쉴드(`Shield`)와 같은 체계. 판정마다 다른 말이 아니라 등급마다 같은 말.
+         *
+         * 제목만 다르다 — 검색 결과는 광고가 아니라 "광고예요"가 사실과 어긋난다.
+         * 값 자체는 옮겨 적은 것(패키지 밖 클래스 import 없음 원칙) — 저쪽이 바뀌면 수동 동기화
+         */
+        const val WARN_TITLE = "주의가 필요한 검색 결과예요"
+        const val WARN_BODY = "돈이나 개인정보를 요구해요"
+        const val BLOCK_TITLE = "위험한 접속을 막았어요"
+        const val BLOCK_BODY = "사기나 앱 설치로 이어져요"
+
+        // ── 밴드 규격 (광고 쉴드 `Shield`에서 옮겨 적음) ──────────────────
+        /** 밴드 바탕 · 밴드 밖 어둡게 */
+        val BAND = Color.argb(242, 10, 12, 16)
+        val SCRIM_BAND = Color.argb(89, 10, 12, 16)
+        /** 강조선·칩 색. 차단은 주 버튼(`BUTTON_HIGH`)보다 밝은 값을 쓴다 */
+        const val ACCENT_HIGH = "#FF3B3B"
+        const val ACCENT_WARN = "#FF8A1F"
+        /** 차단의 주 버튼 바탕 */
+        const val BUTTON_HIGH = "#E01F26"
 
         // ── 쓸어넘김 재생 (광고 쪽 가드와 같은 값) ──
         /** 재생 길이 하한·상한 */
@@ -308,7 +315,7 @@ internal class SerpGuard(
         Log.i(SERP_TAG, "serp 관문 탭 host=${guard.host}")
 
         val root = FrameLayout(context).apply {
-            setBackgroundColor(Color.argb(216, 20, 28, 24))
+            setBackgroundColor(SCRIM_BAND)
             // 시트 밖 탭 시 아래 페이지 탭 금지 — 동작 없음
             setOnClickListener { }
         }
@@ -334,142 +341,134 @@ internal class SerpGuard(
         sheet = null
     }
 
+    /**
+     * 광고 쉴드([com.flyai.adalert.Shield])와 **같은 밴드**. 화면 아래에서 올라온 흰 시트가
+     * 아니라 검은 밴드 · 큰 픽토 · 상태 칩 · 상태색 버튼.
+     *
+     * 같은 앱이 같은 말을 하는데 생김새가 다르면 어르신은 다른 앱의 화면으로 읽는다.
+     * 수치·색은 저쪽에서 옮겨 적었다(패키지 밖 클래스 import 없음 원칙) — 저쪽이 바뀌면
+     * 수동 동기화가 필요하다. 픽토만 같은 벡터를 쓴다(리소스라 중복시킬 이유가 없다).
+     */
     private fun card(guard: Guard): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            setColor(color(CARD))
-            cornerRadii = floatArrayOf(
-                dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(), dp(18).toFloat(),
-                0f, 0f, 0f, 0f
-            )
-        }
-        setPadding(dp(24), dp(12), dp(24), dp(24))
+        setBackgroundColor(BAND)
+        // 광고 쉴드와 같은 자리 — 화면 **가운데**. 아래 붙이면 버튼이 내비게이션 막대에
+        // 닿고, 같은 앱의 같은 경고인데 다른 화면처럼 보인다
         layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
+            Gravity.CENTER
         )
 
-        // 아래에서 올라온 창임을 알리는 손잡이 (44×5 · 반경 3)
+        val accent = if (guard.blocked) ACCENT_HIGH else ACCENT_WARN
+
+        // 상태색 강조선 — 밴드 맨 위 가로 꽉 참
         addView(View(context).apply {
-            background = GradientDrawable().apply {
-                setColor(color(GRABBER))
-                cornerRadius = dp(3).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(5)).apply {
-                bottomMargin = dp(12)
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
+            setBackgroundColor(color(accent))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(if (guard.blocked) 6 else 5)
+            )
         })
 
-        addView(TextView(context).apply {
-            text = if (guard.blocked) "사기 (위험) 접속 차단" else "위험합니다"
-            textSize = 22f
-            letterSpacing = -0.02f
-            includeFontPadding = false
-            typeface = bold()
-            setTextColor(color(INK))
-            layoutParams = wide().apply { bottomMargin = dp(12) }
-        })
-
-        addView(TextView(context).apply {
-            text = if (guard.blocked) "이 검색 결과는 악성 도메인으로 확인된 곳이에요.\n들어갈 수 없어요."
-            else "이 검색 결과는 위험한 곳으로 보여요.\n들어가지 않는 것을 권해드려요."
-            textSize = 14f
-            letterSpacing = -0.005f
-            includeFontPadding = false
-            typeface = medium()
-            setLineSpacing(dp(5).toFloat(), 1f)
-            setTextColor(color(INK_SOFT))
-            layoutParams = wide().apply { bottomMargin = dp(12) }
-        })
-
-        // **왜** 위험한지 한 줄 — 판정 근거 그대로 사용. 사용자 스스로 판단할 근거 제공
-        addView(signalBox(guard))
-
-        addView(bigButton("돌아가기", primary = true) {
-            Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '돌아가기'")
-            closeSheet()
-        })
-        // 차단(빨강): 진입 경로 없음. 주의(주황)만 '그래도 보기' 선택 가능
-        if (!guard.blocked) addView(bigButton("그래도 보기", primary = false) {
-            Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '그래도 보기' host=${guard.host}")
-            closeSheet()
-            onPass(guard.host)
-        })
-    }
-
-    private fun signalBox(guard: Guard): View = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply {
-            setColor(color(if (guard.blocked) DANGER_TINT else WARN_TINT))
-            cornerRadius = dp(20).toFloat()
-            setStroke(dp(2), color(if (guard.blocked) DANGER_LINE else WARN_LINE))
-        }
-        setPadding(dp(18), dp(16), dp(18), dp(16))
-        layoutParams = wide().apply { bottomMargin = dp(12) }
-
-        addView(TextView(context).apply {
-            text = "!"
-            textSize = 16f
-            includeFontPadding = false
-            typeface = bold()
-            gravity = Gravity.CENTER
-            setTextColor(color(if (guard.blocked) DANGER else WARN))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(color(CARD))
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                rightMargin = dp(12)
-            }
-        })
-
-        addView(LinearLayout(context).apply {
+        val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(TextView(context).apply {
-                // 근거 빈 판정은 없음(규칙·판별기 둘 다 이유 기입) —
-                // 비었을 때 빈 칸 방지용 등급 이름 폴백
-                text = guard.verdict.reason.ifBlank { guard.verdict.grade.label }
-                textSize = 16f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = medium()
-                setTextColor(color(INK_BODY))
-                maxLines = 2
-            })
-            addView(TextView(context).apply {
-                text = guard.host
-                textSize = 12f
-                letterSpacing = -0.005f
-                includeFontPadding = false
-                setTextColor(color(INK_FAINT))
-                maxLines = 1
-                setPadding(0, dp(4), 0, 0)
-            })
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(28), dp(24), dp(36))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        addView(content)
+
+        // 픽토 — 주의는 삼각형이라 같은 상자에서 작게 보여 키운 값 (이슈 #35)
+        content.addView(ImageView(context).apply {
+            setImageDrawable(context.getDrawable(
+                if (guard.blocked) R.drawable.ic_ov_blocked else R.drawable.ic_ov_warning
+            ))
+            layoutParams = LinearLayout.LayoutParams(
+                dp(if (guard.blocked) 88 else 152),
+                dp(if (guard.blocked) 88 else 133)
+            )
+        })
+
+        // 상태 칩
+        content.addView(TextView(context).apply {
+            text = if (guard.blocked) "차단" else "주의"
+            textSize = 12f
+            letterSpacing = 0.01f
+            includeFontPadding = false
+            typeface = bold()
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                setColor(color(accent))
+                cornerRadius = dp(999).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        })
+
+        content.addView(TextView(context).apply {
+            text = if (guard.blocked) BLOCK_TITLE else WARN_TITLE
+            textSize = 24f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            gravity = Gravity.CENTER_HORIZONTAL
+            typeface = bold()
+            setLineSpacing(0f, 1.32f)
+            setTextColor(Color.WHITE)
+            layoutParams = wide().apply { topMargin = dp(14) }
+        })
+
+        content.addView(TextView(context).apply {
+            text = if (guard.blocked) BLOCK_BODY else WARN_BODY
+            textSize = 16f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            gravity = Gravity.CENTER_HORIZONTAL
+            setLineSpacing(0f, 1.5f)
+            setTextColor(Color.argb(204, 255, 255, 255))
+            layoutParams = wide().apply { topMargin = dp(8) }
+        })
+
+        // 버튼 — 차단은 나가는 길만. 주의만 '그래도 보기'
+        content.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply { topMargin = dp(24) }
+            val main = if (guard.blocked) BUTTON_HIGH else ACCENT_WARN
+            addView(bandButton("돌아가기", main, filled = true) {
+                Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '돌아가기'")
+                closeSheet()
+            }, LinearLayout.LayoutParams(0, dp(52), if (guard.blocked) 1f else 202f))
+            if (!guard.blocked) addView(bandButton("그래도 보기", main, filled = false) {
+                Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '그래도 보기' host=${guard.host}")
+                closeSheet()
+                onPass(guard.host)
+            }, LinearLayout.LayoutParams(0, dp(52), 126f).apply { leftMargin = dp(14) })
         })
     }
 
-    private fun bigButton(label: String, primary: Boolean, onTap: () -> Unit): TextView =
+    /** 밴드 버튼 — 주: 상태색 바탕 r8 17 Bold 흰 / 보조: 흰 18% 바탕 r8 15 Medium 흰 88% */
+    private fun bandButton(label: String, accent: String, filled: Boolean, onTap: () -> Unit) =
         TextView(context).apply {
             text = label
-            textSize = 16f
+            textSize = if (filled) 17f else 15f
             letterSpacing = -0.015f
             gravity = Gravity.CENTER
             includeFontPadding = false
-            typeface = if (primary) bold() else medium()
-            setTextColor(color(if (primary) ON_MINT else INK))
+            typeface = if (filled) bold() else medium()
+            setTextColor(if (filled) Color.WHITE else Color.argb(224, 255, 255, 255))
             background = GradientDrawable().apply {
-                setColor(if (primary) color(MINT) else Color.TRANSPARENT)
-                cornerRadius = dp(if (primary) 30 else 18).toFloat()
-                if (!primary) setStroke(dp(2), color(LINE))
+                setColor(if (filled) color(accent) else Color.argb(46, 255, 255, 255))
+                cornerRadius = dp(8).toFloat()
             }
             isClickable = true
             setOnClickListener { onTap() }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(60)
-            ).apply { bottomMargin = dp(12) }
         }
 
     private fun wide() = LinearLayout.LayoutParams(

@@ -67,6 +67,17 @@ class Shield(
         // 색은 [Look] 기준 — 테두리·배지와 같은 표, 화면마다 다른 "주의" 노랑 방지
         val COLOR_HIGH = Look.DANGER
         val COLOR_MEDIUM = Look.WARN
+
+        // ── 등급별 고정 문구 (이슈 #35) ────────────────────────────────────
+        /**
+         * 판정마다 다른 말이 나오면 어르신이 매번 처음부터 읽고 판단해야 한다. 서버 판정은
+         * **등급을 고르는 데만** 쓰고 화면 글자는 늘 같게 둔다 — 두 번째 만났을 때는 읽지
+         * 않고 모양만으로 알아보게 하려는 것.
+         */
+        const val WARN_TITLE = "주의가 필요한 광고예요"
+        const val WARN_BODY = "돈이나 개인정보를 요구해요"
+        const val BLOCK_TITLE = "위험한 접속을 막았어요"
+        const val BLOCK_BODY = "사기나 앱 설치로 이어져요"
         val COLOR_LOW = Look.SAFE
         val COLOR_WORKING = Look.UNKNOWN
 
@@ -195,10 +206,10 @@ class Shield(
         handler.removeCallbacks(timeout)
         render(
             tone = COLOR_HIGH,
-            title = "사기 (위험) 접속 차단",
-            body = "전에 확인했을 때 위험했던 곳이에요.\n들어갈 수 없어요.",
-            signalTitle = "악성 도메인",
-            signalSub = "${WebNode.hostOf(url) ?: url}로 이동하려 함",
+            title = BLOCK_TITLE,
+            body = BLOCK_BODY,
+            signalTitle = "",
+            signalSub = "",
             // 고위험은 탈출 경로만 — 위의 [show] Risk.HIGH와 같은 이유
             primary = "돌아가기",
             secondary = null,
@@ -248,10 +259,10 @@ class Shield(
             // 이미 진입한 여기서는 탈출 경로만 크게
             Risk.HIGH -> render(
                 tone = COLOR_HIGH,
-                title = "사기 (위험) 접속 차단",
-                body = "${verdict.reason}\n${verdict.advice}",
-                signalTitle = "악성 도메인",
-                signalSub = shownSite ?: "",
+                title = BLOCK_TITLE,
+                body = BLOCK_BODY,
+                signalTitle = "",
+                signalSub = "",
                 primary = "돌아가기",
                 secondary = null,
             )
@@ -259,10 +270,10 @@ class Shield(
             // 주의 — "위험합니다" 안내 + 돌아가기 / 그래도 보기 선택 (spec.md 3)
             Risk.MEDIUM -> render(
                 tone = COLOR_MEDIUM,
-                title = "위험합니다",
-                body = verdict.reason,
-                signalTitle = "의심 신호 감지",
-                signalSub = verdict.advice,
+                title = WARN_TITLE,
+                body = WARN_BODY,
+                signalTitle = "",
+                signalSub = "",
                 primary = "돌아가기",
                 secondary = "그래도 보기",
             )
@@ -271,10 +282,10 @@ class Shield(
             // "위험합니다" 표시 + 돌아가기 / 그래도 보기 선택
             Risk.UNKNOWN -> render(
                 tone = COLOR_MEDIUM,
-                title = "위험합니다",
-                body = "${verdict.reason}\n${verdict.advice}",
-                signalTitle = "확인하지 못함",
-                signalSub = shownSite ?: "",
+                title = WARN_TITLE,
+                body = WARN_BODY,
+                signalTitle = "",
+                signalSub = "",
                 primary = "돌아가기",
                 secondary = "그래도 보기",
             )
@@ -510,9 +521,12 @@ class Shield(
                     else -> R.drawable.ic_ov_tap
                 }
             ))
-            // 피그마: 차단 88×88 · 주의 100×88
+            // 피그마: 차단 88×88 · 주의 100×88. 주의는 삼각형이라 같은 상자에 넣으면
+            // 채우는 면적이 원의 3/4 남짓이라 눈에 더 작게 보인다 — 비율을 지킨 채 키워
+            // 둘이 비슷한 덩치로 읽히게 한다 (이슈 #35)
             layoutParams = LinearLayout.LayoutParams(
-                dp(if (tone == COLOR_MEDIUM) 100 else 88), dp(88)
+                dp(if (tone == COLOR_MEDIUM) 152 else 88),
+                dp(if (tone == COLOR_MEDIUM) 133 else 88)
             )
         }
 
