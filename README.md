@@ -44,8 +44,7 @@
 | 광고 표시 | 광고 판별 | 광고 개입 | 보호자 알림 |
 | :-: | :-: | :-: | :-: |
 | 클릭 전 | 클릭 중 | 클릭 후 | 사용자-보호자 |
-| docs/images/before-click.jpg |  |  |  |
-
+| <img src="docs/images/before-click.jpg" width="180"> |  |  |  |
 ---
 
 ## 3. Quick Start
