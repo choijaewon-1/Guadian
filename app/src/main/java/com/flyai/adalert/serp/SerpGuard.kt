@@ -1,20 +1,27 @@
 package com.flyai.adalert.serp
 
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.hypot
 
 /**
  * 빨강(HIGH) 검색 결과 **탭 시 설명 시트 우선 표시** 관문.
@@ -61,6 +68,15 @@ internal class SerpGuard(
         /** 관문 최소 칸 높이 — 손끝보다 작으면 오조작 유발 */
         const val MIN_GUARD_DP = 24
 
+        // ── 쓸어넘김 재생 (광고 쪽 가드와 같은 값) ──
+        /** 재생 길이 하한·상한 */
+        const val REPLAY_MIN_MS = 80L
+        const val REPLAY_MAX_MS = 400L
+        /** 관문 창이 실제로 걷힐 때까지의 대기 */
+        const val REPLAY_WAIT_MS = 32L
+        /** 재생이 끝난 뒤 관문을 다시 붙이기까지의 여유 */
+        const val REPLAY_GAP_MS = 120L
+
         /**
          * 설명 시트 자동 종료 상한 (안전핀).
          *
@@ -84,6 +100,14 @@ internal class SerpGuard(
     private var sheet: FrameLayout? = null
 
     private val handler = Handler(Looper.getMainLooper())
+
+    // ── 쓸어넘김 판정 ────────────────────────────────────────────────────────
+    private val touchSlop by lazy { ViewConfiguration.get(context).scaledTouchSlop }
+    private var downX = 0f
+    private var downY = 0f
+    private var dragged = false
+    /** 이 시각까지는 관문을 붙이지 않음 — 재생한 제스처를 되먹지 않도록 */
+    private var replayUntil = 0L
 
     private val autoDismiss = Runnable {
         Log.i(SERP_TAG, "serp 설명 시트 자동 종료 (${SHEET_MAX_MS / 1000}초)")
@@ -126,13 +150,98 @@ internal class SerpGuard(
         // 새로 생긴 칸에 창 추가
         for ((key, guard) in wanted) {
             if (key in panels) continue
+            // 쓸어넘김 재생 중에는 붙이지 않는다 — 재생한 제스처를 관문이 그대로 되먹는다
+            if (SystemClock.uptimeMillis() < replayUntil) continue
             val view = View(context).apply {
-                setOnClickListener { openSheet(guard) }
+                setOnTouchListener { v, e -> onGuardTouch(v, guard, e) }
             }
             runCatching { windowManager.addView(view, params(guard.rect)) }
                 .onSuccess { panels[key] = view }
                 .onFailure { Log.w(SERP_TAG, "serp 관문 창을 띄우지 못했다: $it") }
         }
+    }
+
+    /**
+     * 관문 위의 터치 하나. **누르면 막고, 쓸어넘기면 흘려보낸다.**
+     *
+     * 종전에는 `setOnClickListener` 하나뿐이었다. 클릭 판정이 [MotionEvent.ACTION_DOWN]을
+     * 삼키면서 쓸어넘김은 아래로 넘겨주지 않아, 관문이 덮은 칸에서 시작한 스크롤이 통째로
+     * 죽었다 — 실측 화면 변화량 0(이슈 #30). 광고 쪽 가드가 쓰는 방식과 같게 맞춘다.
+     */
+    private fun onGuardTouch(v: View, guard: Guard, e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX
+                downY = e.rawY
+                dragged = false
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (!dragged && hypot(e.rawX - downX, e.rawY - downY) > touchSlop) dragged = true
+
+            MotionEvent.ACTION_UP -> if (dragged) replaySwipe(v, e) else openSheet(guard)
+        }
+        return true
+    }
+
+    /**
+     * 관문이 먹은 쓸어넘김을 손을 뗀 뒤 같은 궤적으로 다시 그린다.
+     *
+     * 관성(플링)은 재현되지 않는다 — 재생이 등속 드래그라 손을 뗀 자리에서 멈춘다.
+     * 스크롤이 아예 안 되던 것보다 낫다는 판단으로, 광고 쪽 가드와 같은 선택.
+     */
+    private fun replaySwipe(v: View, e: MotionEvent) {
+        val ms = (e.eventTime - e.downTime).coerceIn(REPLAY_MIN_MS, REPLAY_MAX_MS)
+        // 관문부터 걷는다. 남겨 두면 재생한 제스처를 이 관문이 그대로 다시 먹는다
+        dropPanel(v)
+        // [MotionEvent]는 시스템이 회수해 재사용 — 대기 뒤에 읽으면 다른 터치의 좌표가
+        // 들어 있다. 지금 꺼내 둔다
+        val fromX = downX
+        val fromY = downY
+        val toX = e.rawX
+        val toY = e.rawY
+        // 기다리는 동안에도 관문이 다시 붙으면 안 된다 — 대기까지 포함해서 막는다
+        replayUntil = SystemClock.uptimeMillis() + REPLAY_WAIT_MS + ms + REPLAY_GAP_MS
+        handler.postDelayed({ replayNow(fromX, fromY, toX, toY, ms) }, REPLAY_WAIT_MS)
+    }
+
+    /** 관문 창이 실제로 걷힌 뒤 실행되는 재생 본체. [replaySwipe] 참조 */
+    private fun replayNow(fromX: Float, fromY: Float, toX: Float, toY: Float, ms: Long) {
+        val service = context as? AccessibilityService
+        if (service == null) {
+            Log.w(SERP_TAG, "serp 쓸어넘김 재생 불가 — 서비스 컨텍스트가 아니다")
+            return
+        }
+        // 점이 하나라도 화면 밖이면 [AccessibilityService.dispatchGesture]가 제스처를
+        // 통째로 거부해 스크롤이 날아간다. 손가락은 화면 밖 좌표를 만들지 못하지만
+        // 합성 입력이 넣을 수 있어 방어한다 (광고 쪽 clampX·clampY와 같은 이유)
+        val maxX = context.resources.displayMetrics.widthPixels - 1f
+        val maxY = context.resources.displayMetrics.heightPixels - 1f
+        val path = Path().apply {
+            moveTo(fromX.coerceIn(0f, maxX), fromY.coerceIn(0f, maxY))
+            lineTo(toX.coerceIn(0f, maxX), toY.coerceIn(0f, maxY))
+        }
+        val ok = runCatching {
+            service.dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, ms))
+                    .build(),
+                null, null
+            )
+        }.getOrDefault(false)
+        Log.i(SERP_TAG, "serp 쓸어넘김 재생 ${if (ok) "성공" else "실패"} ${ms}ms")
+    }
+
+    /**
+     * 재생 직전 그 관문 하나만 걷는다.
+     *
+     * [guarded]에서도 빼는 이유 — [update]는 키 목록이 그대로면 조기 반환한다. 창만 지우면
+     * 다음 스캔이 "이미 있다"고 보고 넘어가 관문이 영영 복원되지 않는다.
+     */
+    private fun dropPanel(v: View) {
+        val key = panels.entries.firstOrNull { it.value === v }?.key ?: return
+        panels.remove(key)
+        runCatching { windowManager.removeView(v) }
+        guarded = guarded.filterNot { it.key == key }
     }
 
     /**
