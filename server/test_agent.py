@@ -5,7 +5,7 @@
 가짜 Claude(ScriptedClient)가 정해진 순서로 도구 호출. 검사 항목 셋:
  ① 도구 반환값 정확성 (사칭 페이지 → 브랜드 불일치·비밀번호 폼·JS 리다이렉트 추적)
  ② 근거 검증 — 도구 결과에 있는 근거만 고위험 인정
- ③ 예산 — 도구 4번 초과 시 final_verdict 강제
+ ③ 예산 — 도구 MAX_TOOL_CALLS(3)번에서 final_verdict 강제
 """
 
 import http.server
@@ -215,7 +215,7 @@ def main():
     assert run.verdict["risk"] == "LOW" and run.tool_calls == 0 and run.llm_calls == 1, (run.verdict, run.tool_calls, run.llm_calls)
     print(f"② 쇼핑몰: 미리 모음 → Claude 왕복 1번 → LOW ({time.monotonic() - t0:.2f}s) ✓"); ok += 1
 
-    # ③ 예산 — 도구 무한 호출 대본. 4번에서 final_verdict 강제
+    # ③ 예산 — 도구 무한 호출 대본. MAX_TOOL_CALLS(3)번에서 final_verdict 강제
     script = [("check_blocklist", {"host": f"h{i}.example"}) for i in range(10)]
     run = agent.run_agent(ScriptedClient(script), "fake", "CRITERIA", f"{base}/shop", None, deps(tmp))
     assert run.tool_calls == agent.MAX_TOOL_CALLS, run.tool_calls
