@@ -199,6 +199,13 @@ class AdDetectService : AccessibilityService() {
          */
         const val AD_CLICK_WINDOW_MS = 6_000L
 
+        /**
+         * 광고 클릭(투터치 통과) 직후 표시를 걷어 두는 시간. 크롬이 다음 페이지를 그리는
+         * 동안에도 옛 페이지 노드가 좌표를 계속 돌려줘(실측 쿠팡 0.9초) anchor lost까지
+         * 테두리·가드 잔류. 클릭이 이동으로 안 이어진 드문 경우는 이 시간 뒤 스캔이 복원
+         */
+        const val CLICK_CLEAR_MS = 1_000L
+
         /** 테두리 두께·모서리는 [Look]이 보유 — 내 정보 화면([MeActivity])도 같은 값을 봐야 함 */
         const val BORDER_RADIUS = Look.AD_BORDER_RADIUS
 
@@ -560,6 +567,8 @@ class AdDetectService : AccessibilityService() {
 
     /** 광고 영역 안에서 클릭이 일어난 시각 */
     @Volatile private var adClickedAt = 0L
+    /** 이 시각까지 광고 표시를 걷어 둠([CLICK_CLEAR_MS]). 메인 스레드 전용 */
+    private var clickClearUntil = 0L
 
     /** 그때 누른 광고가 가리키던 주소. 앱으로 튀었을 때 판정할 유일한 단서 */
     @Volatile private var adClickTarget: String? = null
@@ -731,9 +740,19 @@ class AdDetectService : AccessibilityService() {
                 adClickedAt = SystemClock.uptimeMillis()
                 adClickTarget = target
                 adClickId = shownIds.getOrNull(regionIdx) ?: target
+                // 통과 허락이 살아 있던 클릭인지 — revokePass가 지우기 전에 확보
+                val passLive = adClickedAt - passAt < NOTICE_MS
                 // 클릭이 광고에 **실제로 닿았다** = 투터치의 두 번째 터치. 허락은 여기서 끝 —
                 // 나왔다가 같은 광고를 또 누르면 4초 안이라도 다시 투터치.
                 revokePass()
+                // 떠나는 화면의 표시는 지금 걷음([CLICK_CLEAR_MS]) — anchor lost 대기 불요.
+                // 조건은 실제로 광고로 들어가는 클릭뿐(허락 통과 · 투터치 꺼짐). 컨테이너
+                // 노드의 클릭도 onAd로 잡히므로, 무조건 걷으면 일반 탭에 가드가 1초 빔
+                if (passLive || !twoTouchOn()) {
+                    clickClearUntil = adClickedAt + CLICK_CLEAR_MS
+                    lastAlertAt = adClickedAt   // 복원 시 재알림(소리·표시 수) 억제
+                    setAdRegions(emptyList())
+                }
             }
             Log.i(TAG, "clicked ${b.toShortString()} onAd=$onAd target=$target id=$adClickId")
         }
@@ -1970,7 +1989,11 @@ class AdDetectService : AccessibilityService() {
 
     // ── 테두리 ───────────────────────────────────────────────────────────────
 
-    private fun setAdRegions(regions: List<Rect>, marks: List<String?> = emptyList()) {
+    private fun setAdRegions(newRegions: List<Rect>, marks: List<String?> = emptyList()) {
+        // 클릭 직후에는 빈 것으로 간주([CLICK_CLEAR_MS]) — 진행 중이던 스캔이
+        // 옛 페이지 좌표로 되살리는 것 차단. 창이 시간 안에 안 바뀌면 다음 스캔이 복원
+        val regions =
+            if (SystemClock.uptimeMillis() < clickClearUntil) emptyList() else newRegions
         if (regions.isNotEmpty()) {
             val prefs = getSharedPreferences("settings", MODE_PRIVATE)
             val now = SystemClock.uptimeMillis()
