@@ -459,6 +459,8 @@ class AdDetectService : AccessibilityService() {
     /** 미리보기로 띄운 막대인지 여부. 그렇다면 스캔이 걷지 않음 (개발 빌드 전용) */
     private var barPinned = false
     private var screenRect = Rect()
+    /** 마지막 스캔이 광고를 잘라낸 고정 띠([AdScanner.Result.coverBands]). 추적 스레드가 읽음 */
+    @Volatile private var coverBands: List<Rect> = emptyList()
 
     /** 메인에서 쓰고 스캔 스레드에서 읽음 */
     @Volatile private var shownRegions = emptyList<Rect>()
@@ -865,11 +867,23 @@ class AdDetectService : AccessibilityService() {
             // 하나라도 못 읽으면 이번 표본은 통째로 폐기. 어떻게 할지는 [track]이 결정.
             // **못 읽었다는 것 자체가 신호** — 광고가 화면에서 사라졌다는 뜻.
             val measured = anchor.bounds() ?: return null
+            // 고정 헤더·푸터 밑으로 들어간 부분은 잘라냄 — 스캔([AdScanner.clipByCovers])과 같은 띠.
+            // 다 가려지면 높이 0 — [layoutBorders]가 숨김. null(소실)로 다루면 나머지 테두리까지 깜빡임
+            clipByBands(measured)
             // 합성 좌표(전체 화면 승격, 피드 항목을 늘린 것)는 노드를 따라 움직이면 안 됨.
             // 위에서 좌표를 읽은 것은 광고가 아직 살아 있는지 확인하기 위한 것.
             out.add(if (anchor.follow) measured else prev[i])
         }
         return out
+    }
+
+    /** [coverBands]와 겹치는 위·아래를 잘라냄. 위에서 오는 띠는 top을, 아래에서 오는 띠는 bottom을 민다 */
+    private fun clipByBands(r: Rect) {
+        for (b in coverBands) {
+            if (!Rect.intersects(b, r)) continue
+            if (b.top <= r.top) r.top = maxOf(r.top, b.bottom) else r.bottom = minOf(r.bottom, b.top)
+        }
+        if (r.bottom < r.top) r.bottom = r.top
     }
 
     /** 메인 스레드. 스로틀만 하고 실제 순회는 스캔 스레드에 위임. */
@@ -1156,6 +1170,8 @@ class AdDetectService : AccessibilityService() {
         val marks = marksFor(stable, stableAnchors, nowSite)
         handler.post {
             screenRect = Rect(screen)
+            // 잘린 결과를 유지하는(holding) 동안에는 직전 띠 그대로 — 빈 결과로 덮어쓰면 추적이 잘라내기를 멈춤
+            if (!holding) coverBands = result.coverBands
             trackedAnchors = stableAnchors
             setAdRegions(stable, marks)
             if (shownRegions.isNotEmpty()) handler.postDelayed(recheck, RECHECK_MS)
@@ -2111,7 +2127,8 @@ class AdDetectService : AccessibilityService() {
             // 가로채고, 해제하면 테두리로 알려주기만 함.
             val guarded = mark == "HIGH" || twoTouch
             // 쓸어넘김을 재생하는 동안에는 붙이지 않음 — 재생한 제스처가 이 가드에 걸린다
-            val want = guarded && !passed && now >= replayUntil
+            // 덮개에 다 가려진(높이 0) 영역에는 가드도 없음 — 헤더 위 터치를 먹지 않게
+            val want = guarded && !passed && now >= replayUntil && regions[i].height() >= dp(20)
             val old = guards[i]
             if (!want) {
                 if (old != null) {

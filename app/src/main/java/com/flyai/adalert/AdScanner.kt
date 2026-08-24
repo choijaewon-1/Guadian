@@ -100,7 +100,9 @@ class AdScanner {
         val visited: Int,
         /** 예산 부족으로 도중에 끊겼는지 여부 — 끊긴 결과로는 새 영역 추가 없음 */
         val truncated: Boolean,
-        val elapsedMs: Long
+        val elapsedMs: Long,
+        /** 이번 스캔에서 광고를 실제로 잘라낸 고정 띠(웹 영역 폭 · 화면 좌표). 스크롤 추적이 같은 띠로 잘라냄 */
+        val coverBands: List<Rect>
     )
 
     private companion object {
@@ -124,6 +126,16 @@ class AdScanner {
          * 순회 계속 ([enough] 참고)
          */
         const val HOST_SAMPLE_MIN = 30
+
+        /**
+         * 덮개(고정 헤더·푸터) 후보 조건 — 웹 영역 폭의 90% 이상 · 화면 높이 30% 이하 · 위나 아래 가장자리에 접함.
+         * 접근성 트리는 z축을 안 주므로, 광고와 겹치는 **혈연 없는** 가로띠 = 광고 위에 얹힌 고정 요소로 간주
+         * (실측 2026-08-24 nate: 스크롤로 헤더 밑에 들어간 광고에 테두리 잔류)
+         */
+        const val COVER_MIN_WIDTH = 0.9f
+        const val COVER_MAX_HEIGHT = 0.3f
+        const val COVER_EDGE_SLOP = 4
+        const val COVER_LIMIT = 8
     }
 
     private val scratch = Rect()
@@ -131,6 +143,11 @@ class AdScanner {
     private var deadline = 0L
     private var truncated = false
     private var sawWeb = false
+    /** 웹 콘텐츠 영역(WebView 노드 경계). 덮개 판정의 위·아래 가장자리 기준 */
+    private var webRect: Rect? = null
+    /** 덮개 후보(가로띠 rect · 그 노드). [clipByCovers]가 광고와 대조 */
+    private val covers = mutableListOf<Pair<Rect, AccessibilityNodeInfo>>()
+    private val coverBands = mutableListOf<Rect>()
 
     /** 이번 스캔에서 브라우저 UI에 보인 설치 파일 이름 */
     private var apkName: String? = null
@@ -150,6 +167,9 @@ class AdScanner {
         visited = 0
         truncated = false
         sawWeb = false
+        webRect = null
+        covers.clear()
+        coverBands.clear()
         apkName = null
         pageHost = null
         regions.clear()
@@ -178,6 +198,8 @@ class AdScanner {
         }
 
         // 전체 화면 광고가 하나라도 있으면 그것 하나만 유지 (테두리 겹침 방지)
+        clipByCovers(screen)
+
         val fullIndex = regions.indexOfFirst { it == screen }
         if (fullIndex >= 0) {
             val full = regions[fullIndex]
@@ -198,7 +220,8 @@ class AdScanner {
             shoppingHost = shopping,
             visited = visited,
             truncated = truncated,
-            elapsedMs = SystemClock.uptimeMillis() - started
+            elapsedMs = SystemClock.uptimeMillis() - started,
+            coverBands = coverBands.toList()
         )
     }
 
@@ -242,6 +265,7 @@ class AdScanner {
         if (!web && WebNode.isWebHost(node)) {
             web = true
             sawWeb = true
+            if (webRect == null) webRect = Rect().also { node.getBoundsInScreen(it) }
         }
         // iframe 안쪽은 남의 문서. 현재 페이지 주소 역산 시 이 깊이를 세어 최상위만 사용
         val frame = if (web && WebNode.isNestedDoc(node)) frameDepth + 1 else frameDepth
@@ -275,6 +299,8 @@ class AdScanner {
                     // 실례: 퍼블리셔의 래퍼(gpt-passback)가 바로 아래 자식인
                     // google_ads_iframe_*(L1)을 덮어 광고 통째로 누락. 기록만 하고 계속 하강
                     shadow.add(hit.reason)
+                } else if (web && covers.size < COVER_LIMIT && isDockedBar(scratch, screen)) {
+                    covers.add(Rect(scratch) to node)
                 }
             }
         } else if (web && frame == 0) {
@@ -298,6 +324,65 @@ class AdScanner {
      * 페이지 주소 통째로 오인. 실례: 쿠팡에서 주소가 coupangplay.com으로 잡혀
      * 쇼핑몰 억제 해제. 내부 링크가 압도적으로 많다는 성질 이용
      */
+    /** 웹 영역 위·아래 가장자리에 붙은 가로띠인지 — [COVER_MIN_WIDTH] · [COVER_MAX_HEIGHT] · [COVER_EDGE_SLOP] */
+    private fun isDockedBar(r: Rect, screen: Rect): Boolean {
+        val web = webRect ?: screen
+        if (r.width() < web.width() * COVER_MIN_WIDTH) return false
+        if (r.height() <= 0 || r.height() > screen.height() * COVER_MAX_HEIGHT) return false
+        return r.top <= web.top + COVER_EDGE_SLOP || r.bottom >= web.bottom - COVER_EDGE_SLOP
+    }
+
+    /**
+     * 광고 rect에서 덮개 띠를 잘라냄. 고정 헤더·푸터 밑으로 스크롤된 광고는 트리 좌표는 그대로인데
+     * 눈에는 안 보임 — 그 자리에 테두리·가드가 남는 것을 막음.
+     *  - 광고의 조상·자손인 띠는 덮개 아님 (광고를 품은 섹션 · 광고 안의 요소)
+     *  - 다 잘리면 영역 제거 (shadow에 `covered:` 기록)
+     *  - 실제로 잘라낸 띠만 [coverBands]로 내보냄 — 추적기가 스크롤 중 같은 띠로 잘라냄
+     */
+    private fun clipByCovers(screen: Rect) {
+        if (covers.isEmpty() || regions.isEmpty()) return
+        val web = webRect ?: screen
+        val used = HashSet<Int>()
+        var i = 0
+        while (i < regions.size) {
+            val r = Rect(regions[i])
+            val anchorNode = anchors.getOrNull(i)?.raw()
+            for ((ci, cover) in covers.withIndex()) {
+                val (c, node) = cover
+                if (!Rect.intersects(c, r) || r.contains(c)) continue
+                if (anchorNode != null && isAncestor(node, anchorNode)) continue
+                if (c.top <= web.top + COVER_EDGE_SLOP) r.top = maxOf(r.top, c.bottom)
+                if (c.bottom >= web.bottom - COVER_EDGE_SLOP) r.bottom = minOf(r.bottom, c.top)
+                used.add(ci)
+            }
+            if (r.height() <= 0) {
+                shadow.add("covered:${reasons.getOrElse(i) { "?" }}")
+                regions.removeAt(i); anchors.removeAt(i); reasons.removeAt(i)
+            } else {
+                regions[i] = r
+                i++
+            }
+        }
+        for (ci in used) {
+            val c = covers[ci].first
+            coverBands.add(
+                if (c.top <= web.top + COVER_EDGE_SLOP) Rect(web.left, web.top, web.right, c.bottom)
+                else Rect(web.left, c.top, web.right, web.bottom)
+            )
+        }
+    }
+
+    private fun isAncestor(candidate: AccessibilityNodeInfo, node: AccessibilityNodeInfo): Boolean {
+        var p = node.parent
+        var depth = 0
+        while (p != null && depth < MAX_DEPTH) {
+            if (p == candidate) return true
+            p = p.parent
+            depth++
+        }
+        return false
+    }
+
     private fun notePageHost(node: AccessibilityNodeInfo) {
         if (!WebNode.isLink(node)) return   // 이미지 src는 CDN을 가리켜 사이트 판정 훼손
         val host = WebNode.targetHost(node) ?: return

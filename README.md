@@ -14,7 +14,7 @@
 ## Table of Contents
 
 1. [Tech Stack](#1-tech-stack)
-2. [Screenshots](#2-screenshots)
+2. [Key Features](#2-key-features)
 3. [Quick Start](#3-quick-start)
 4. [Architecture](#4-architecture)
 5. [Repository Layout](#5-repository-layout)
@@ -39,11 +39,12 @@
 
 ---
 
-## 2. Screenshots
+## 2. Key Features
 
-```
-
-```
+| 광고 표시 | 광고 판별 | 광고 개입 | 보호자 알림 |
+| :-: | :-: | :-: | :-: |
+| 클릭 전 | 클릭 중 | 클릭 후 | 사용자-보호자 |
+|  |  |  |  |
 
 ---
 
