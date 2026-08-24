@@ -810,7 +810,21 @@ class AdDetectService : AccessibilityService() {
                 if (lostAt == 0L) {
                     lostAt = done
                     Log.d(TAG, "anchor lost -> hide borders")
-                    handler.post { hideBorders() }
+                    handler.post {
+                        val now = SystemClock.uptimeMillis()
+                        // 투터치 허락이 살아 있는 채로 앵커가 통째로 사라졌다 = 두 번째 터치로
+                        // 광고에 들어가는 중. [CLICK_CLEAR_MS]를 여기서도 거는 이유 — 크롬은
+                        // 구글 광고 iframe에 TYPE_VIEW_CLICKED를 주지 않아 클릭 쪽 걷어내기가
+                        // 발동조차 하지 않는다(실기기 34회 전부 미발생 · 이슈 #24).
+                        // 막지 않으면 바로 아래 requestScan()이 옛 페이지 좌표로 테두리를
+                        // 되살려 빈 화면 위에 0.5초 남는다
+                        if (passAt != 0L && now - passAt < NOTICE_MS) {
+                            clickClearUntil = now + CLICK_CLEAR_MS
+                            lastAlertAt = now   // 복원 시 재알림(소리·표시 수) 억제
+                            setAdRegions(emptyList())
+                        }
+                        hideBorders()
+                    }
                 }
                 handler.post { requestScan() }
                 if (done - lostAt > TRACK_GRACE_MS) {
