@@ -1043,7 +1043,7 @@ class AdDetectService : AccessibilityService() {
         // 대상 앱이 바쁠 때 화면이 통째로 정지 (트리 순회를 여기로 뺀 것과 같은 이유).
         //
         // 쉴드는 **사이트 강제 이동일 때만** 표시. 광고가 쿠팡 앱 같은 다른 앱을 열어버린
-        // 경우(`nav.leavesApp`)에는 주소라는 것이 없어 판정할 대상 없음. 그쪽은 기존 안내로 유지.
+        // 경우(`nav.leavesApp`)에는 주소라는 것이 없어 판정할 대상 없음 — 그쪽은 돌아가기 막대만.
         // 광고를 눌러서 왔는지 여부. 근거가 넷이고 **하나만 맞아도 인정.**
         //
         //  1) 도착한 주소에 광고망이 붙인 클릭 표식 존재 (gclid·utm_source 등).
@@ -1128,10 +1128,8 @@ class AdDetectService : AccessibilityService() {
                 // 주소창을 못 읽으면 스캐너가 역산한 호스트로 폴백. 경로가 없어 판정이
                 // 무뎌지지만, 쉴드를 아예 안 띄우는 것보다는 나음.
                 val u = barUrl ?: result.pageHost?.let { "https://$it" }
-                // **이번 방문에서 이미 보여준 사이트면 여기서 null로 유지.**
-                // 아래 when이 위에서부터 걸리기 때문에, 주소만 있고 쉴드는 안 뜨는 상태로 두면
-                // 쉴드 분기에 들어갔다 조용히 빠져나와 **버튼 막대까지 도달 불가.**
-                // 실제로 저위험이 걷힌 뒤 화면에 아무 버튼도 안 남았음.
+                // **이번 방문에서 이미 보여준 사이트면 여기서 null로 유지** — 같은 사이트에
+                // 머무는 동안의 쉴드 재표시 방지 ([shieldDoneSite]).
                 val site = u?.let { WebNode.hostOf(it) }?.let { WebNode.siteOf(it) }
                 when {
                     site != null && site == shieldDoneSite -> null
@@ -1203,9 +1201,11 @@ class AdDetectService : AccessibilityService() {
                 //
                 // 화면이 멈춰 있으면 접근성 이벤트가 안 와 스캔이 영영 안 돌므로 자체 기동.
                 shield.isShowing -> handler.postDelayed(recheck, 1000)
-                // 막대도 광고 클릭일 때만 표시. 탭을 갈아타거나 주소를 직접 쳐 넣은 것에까지
-                // 뜨면 광고와 상관없는 화면에서 계속 방해.
-                showBack && promptFromAd -> {
+                // 막대는 **광고가 다른 앱을 연 경우에만** (이슈 #41). 웹 착지는 주의·차단이면
+                // 쉴드에 돌아가기가 이미 있고, 일반 광고면 브라우저 뒤로가기로 충분한데
+                // 막대까지 뜨면 광고를 볼 때마다 방해다. 앱에는 주소창도 뒤로가기도
+                // 없어 여기만 돌아갈 길을 남긴다.
+                showBack && nav.leavesApp -> {
                     showControls("돌아가기", stable, true)
                     // 안내는 시간이 지나면 스스로 걷혀야 하는데, 화면이 멈춰 있으면 이벤트가 오지 않아
                     // 다음 스캔이 영영 안 돎. 안내가 떠 있는 동안만 자체 기동.
@@ -1431,8 +1431,11 @@ class AdDetectService : AccessibilityService() {
         // 리다이렉트 추적 시간(실측 2026-08-23: 유튜브 앱으로 넘어간 구글 광고 17초). 트래커면 예전대로 href
         val target = clickHref?.let { WebNode.earlyJudgeTarget(it) ?: it }
         if (target == null) {
-            shield.showAppJump(key, appLabelOf(pkg))
-            shield.markApp(pkg)
+            // 판정할 주소가 없으면 화면을 덮지 않는다 — 「다른 앱이 열렸어요」 전면
+            // 안내를 걷고 돌아갈 길만 막대로 남긴다 (이슈 #41). 덮개는 위험이 확인된
+            // 곳의 물건이고, 위험 근거 없이 화면부터 가리면 멀쩡한 앱(쿠팡 등)일수록
+            // 이 앱이 방해로 읽힌다. 이후 스캔은 아래 막대 분기가 이어받아 유지
+            showControls("돌아가기", emptyList(), true)
             return
         }
         shield.showAnalyzing(target)
@@ -1458,7 +1461,7 @@ class AdDetectService : AccessibilityService() {
      * 아무 일도 안 하므로 여기서 별도 확인 없음.
      */
     private fun report(v: Verdict, url: String) {
-        // spec.md 3 · 일반 광고는 기록도, 화면 표시도 없음. "돌아가기" 막대만 잔류.
+        // spec.md 3 · 일반 광고는 기록도, 화면 표시도 없음 (이슈 #41 — 막대도 앱 이동 전용).
         if (v.risk == Risk.LOW) return
         if (v.risk != Risk.MEDIUM && v.risk != Risk.HIGH) return
         Family.logEvent(this, v.risk.name, v.reason, WebNode.hostOf(url), v.type)

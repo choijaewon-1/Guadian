@@ -166,32 +166,6 @@ class Shield(
     }
 
     /**
-     * 광고가 **다른 앱**을 연 경우 (쿠팡·T world 등).
-     *
-     * 주소가 없어 판정 대상 없음. 그래도 덮는 이유: 낯선 앱에 끌려온 상황이야말로
-     * 큰 글씨로 탈출 경로 제시 필요.
-     * 판정 없음 → "확인 중" 없음, 12초 상한 없음 — 처음부터 결론 화면
-     */
-    fun showAppJump(key: String, appLabel: String) {
-        shownFor = key
-        shownSite = null
-        Log.i(TAG, "덮음(앱) $appLabel")
-        attach()
-        handler.removeCallbacks(timeout)
-        render(
-            // spec.md 3 · 일반 광고의 "클릭 후"는 파랑. 위험 판정이 아닌 "넘어옴" 안내라
-            // 주황(주의) 미사용 — 피그마 2-11도 경고색 없이 먹색 버튼 둘
-            tone = COLOR_WORKING,
-            title = "다른 앱이 열렸어요",
-            body = "광고를 눌러서 이 앱으로 넘어왔어요.",
-            signalTitle = "앱 이동 감지",
-            signalSub = appLabel,
-            secondary = "그냥 있기",
-            chip = "앱 이동",
-        )
-    }
-
-    /**
      * 배지로 이미 "위험" 확정된 광고의 착지 덮기.
      *
      * 판정 완료 상태라 서버 재질의 없음 — "확인 중"도, 12초 상한도 없음.
