@@ -181,20 +181,8 @@ class SerpTracker(
     /** 결과가 처음 비어 보인 시각. [CLEAR_DELAY_MS] 측정 기준. 0이면 비지 않은 상태 */
     private var emptySince = 0L
 
-    /**
-     * 사용자가 설명을 읽고 "그래도 들어가기"를 고른 호스트.
-     *
-     * 표시(배지)는 유지, **관문만 해제.** 위험하다는 사실이 사라진 것이 아니라 사용자가
-     * 알고도 가겠다고 한 것뿐. 다시 검색해 같은 결과를 만나도 이번 실행 동안은 재질의
-     * 없음 — 같은 질문의 반복은 질문의 의미 상실
-     */
-    private val passedHosts = mutableSetOf<String>()
-
     /** 빨강 결과의 첫 탭을 대신 받아 설명을 띄우는 관문 */
-    private val guard = SerpGuard(context) { host ->
-        passedHosts.add(host)
-        redraw()
-    }
+    private val guard = SerpGuard(context)
 
     /** 마지막으로 읽은 검색어. 판별기에 문맥으로 전달 */
     private var query = ""
@@ -475,16 +463,14 @@ class SerpTracker(
         val marks = hot.map { (_, rect, verdict) -> rect to verdict }
         if (marks.isEmpty()) overlay.clear() else overlay.show(marks)
 
-        // 관문은 **아직 통과를 허락하지 않은** 칸에만 적용. 사용자가 설명을 읽고
-        // 들어가기로 한 결과는 표시만 남기고 길 개방.
+        // 관문은 표시되는 등급 **전부**에 적용. 「그래도 보기」로 지나간 결과를 기억해
+        // 빼 두지 않는다 — 그러면 테두리는 그려져 있는데 아무것도 막지 않는 칸이 생겨,
+        // 보호받고 있다고 믿는 사람을 보호하지 않게 된다. 허락은 그 한 번뿐이고
+        // 통과는 [SerpGuard]가 그 자리에서 탭을 대신 눌러 끝낸다.
         //
-        // 주황(주의)·빨강(위험) 둘 다 적용 (spec.md 3). 주의는 "위험합니다" 안내 뒤
-        // 그래도 보기 선택 가능, 위험은 차단이라 나가는 길만 존재 ([SerpGuard])
-        guard.update(
-            hot.filter { (host, _, verdict) ->
-                verdict.grade in SHOWN_GRADES && host !in passedHosts
-            }
-        )
+        // 주황(주의)·빨강(위험) 둘 다 적용 (spec.md 3). 주의는 안내 뒤 그래도 보기
+        // 선택 가능, 위험은 차단이라 나가는 길만 존재 ([SerpGuard])
+        guard.update(hot.filter { (_, _, verdict) -> verdict.grade in SHOWN_GRADES })
 
         // 무언가 그렸으면 자체 재확인 예약. 화면을 떠나는 순간에는 이벤트가 오지
         // 않으므로 이 타이머가 유일한 지우개

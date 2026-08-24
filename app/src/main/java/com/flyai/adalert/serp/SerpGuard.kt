@@ -18,6 +18,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -44,8 +45,6 @@ import kotlin.math.hypot
  */
 internal class SerpGuard(
     private val context: Context,
-    /** 관문 통과 호스트 알림. 트래커가 다음 [update]에서 그 칸 제외 */
-    private val onPass: (String) -> Unit
 ) {
 
     private companion object {
@@ -83,6 +82,10 @@ internal class SerpGuard(
         const val REPLAY_WAIT_MS = 32L
         /** 재생이 끝난 뒤 관문을 다시 붙이기까지의 여유 */
         const val REPLAY_GAP_MS = 120L
+        /** 「그래도 보기」가 대신 눌러 주는 탭의 누름 시간 */
+        const val TAP_MS = 60L
+        /** 접근성 트리를 훑는 깊이 상한 — 무한 순회 방지 */
+        const val MAX_TREE_DEPTH = 40
 
         /**
          * 설명 시트 자동 종료 상한 (안전핀).
@@ -446,11 +449,104 @@ internal class SerpGuard(
                 closeSheet()
             }, LinearLayout.LayoutParams(0, dp(52), if (guard.blocked) 1f else 202f))
             if (!guard.blocked) addView(bandButton("그래도 보기", main, filled = false) {
-                Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '그래도 보기' host=${guard.host}")
+                Log.i(SERP_TAG, "serp '그래도 보기' — 바로 열기 host=${guard.host}")
                 closeSheet()
-                onPass(guard.host)
+                openNow(guard)
             }, LinearLayout.LayoutParams(0, dp(52), 126f).apply { leftMargin = dp(14) })
         })
+    }
+
+    /**
+     * 「그래도 보기」 — 그 결과를 **지금 연다.**
+     *
+     * 종전에는 시트만 닫고 관문만 풀어서 사용자가 한 번 더 눌러야 들어갔다. 설명을 읽고
+     * 가겠다고 정한 사람에게 같은 동작을 두 번 요구하는 셈이라, 여기서 대신 눌러 준다.
+     *
+     * 주소를 직접 열지 않고 **탭을 재생**하는 이유 — 크롬이 원래 그 결과를 눌렀을 때 하던
+     * 동작(리다이렉트·새 탭 여부·히스토리)을 그대로 타게 하려는 것. 주소를 우리가 열면
+     * 그 경로가 달라진다.
+     *
+     * 통과를 기억하지 않는다. 나갔다 와서 같은 결과를 다시 누르면 쉴드가 다시 뜬다 —
+     * 허락은 이 한 번뿐.
+     */
+    private fun openNow(guard: Guard) {
+        val panel = panels.remove(guard.key)
+        panel?.let { runCatching { windowManager.removeView(it) } }
+        guarded = guarded.filterNot { it.key == guard.key }
+        // 창이 실제로 걷힐 때까지 기다린다. 남아 있으면 재생한 탭을 관문이 그대로 되먹는다.
+        // 다음 스캔이 관문을 다시 붙이는 것도 이 시간만큼 막는다
+        replayUntil = SystemClock.uptimeMillis() + REPLAY_WAIT_MS + TAP_MS + REPLAY_GAP_MS
+        handler.postDelayed({ tapAt(guard) }, REPLAY_WAIT_MS)
+    }
+
+    /** 그 자리를 눌러 준다. 누르기 전에 아직 그 결과가 맞는지 확인한다. [openNow] 참조 */
+    private fun tapAt(guard: Guard) {
+        val service = context as? AccessibilityService
+        if (service == null) {
+            Log.w(SERP_TAG, "serp 탭 재생 불가 — 서비스 컨텍스트가 아니다")
+            return
+        }
+        val x = guard.rect.exactCenterX()
+        val y = guard.rect.exactCenterY()
+        if (!stillThere(service, guard.host, x.toInt(), y.toInt())) {
+            Log.w(SERP_TAG, "serp 탭 재생 취소 — 그 자리가 ${guard.host}가 아니다")
+            return
+        }
+        val maxX = context.resources.displayMetrics.widthPixels - 1f
+        val maxY = context.resources.displayMetrics.heightPixels - 1f
+        val path = Path().apply { moveTo(x.coerceIn(0f, maxX), y.coerceIn(0f, maxY)) }
+        val ok = runCatching {
+            service.dispatchGesture(
+                GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, TAP_MS))
+                    .build(),
+                null, null
+            )
+        }.getOrDefault(false)
+        Log.i(SERP_TAG, "serp 탭 재생 ${if (ok) "성공" else "실패"} (${x.toInt()},${y.toInt()})")
+    }
+
+    /**
+     * 재생할 자리에 **아직 그 결과가 있는지** 확인.
+     *
+     * 시트가 떠 있는 동안 페이지가 밀릴 수 있다 — 쓸어넘김 관성이 남아 있거나, 늦게 뜬
+     * 광고가 위를 밀거나. 그러면 기억해 둔 좌표에 다른 결과가 와 있고, 그대로 누르면
+     * **허락한 곳이 아닌 데로** 들어간다. 보호 앱에서 그건 아무것도 안 하는 것보다 나쁘다.
+     *
+     * 확인 방법 — 그 점을 품은 가장 안쪽 누를 수 있는 칸을 찾고, 그 칸의 글자 어딘가에
+     * 호스트가 그대로 있는지 본다. 구글 검색 결과는 칸 안에 주소를 글자로 표시한다.
+     */
+    private fun stillThere(service: AccessibilityService, host: String, x: Int, y: Int): Boolean =
+        runCatching {
+            val root = service.rootInActiveWindow ?: return false
+            val card = cardAt(root, x, y, 0) ?: return false
+            textOf(card, 0, StringBuilder()).contains(host)
+        }.getOrDefault(false)
+
+    /**
+     * 점을 품은 **결과 칸**. [SerpScanner]가 칸을 고르는 기준과 같게 — 누를 수 있고
+     * 손끝보다 큰 노드 중 **가장 바깥**. 가장 안쪽을 잡으면 주소 글자가 들어 있지 않은
+     * 작은 요소가 잡혀 확인이 늘 실패한다(실기기에서 그렇게 터뜨렸다).
+     */
+    private fun cardAt(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): AccessibilityNodeInfo? {
+        if (depth > MAX_TREE_DEPTH) return null
+        val bounds = Rect().also { node.getBoundsInScreen(it) }
+        if (!bounds.contains(x, y)) return null
+        if (node.isClickable && bounds.height() >= dp(MIN_GUARD_DP)) return node
+        for (i in 0 until node.childCount) {
+            val deeper = cardAt(node.getChild(i) ?: continue, x, y, depth + 1)
+            if (deeper != null) return deeper
+        }
+        return null
+    }
+
+    /** 노드 아래 모든 글자를 이어 붙인다 */
+    private fun textOf(node: AccessibilityNodeInfo, depth: Int, out: StringBuilder): String {
+        if (depth > MAX_TREE_DEPTH) return out.toString()
+        node.text?.let { out.append(it).append(' ') }
+        node.contentDescription?.let { out.append(it).append(' ') }
+        for (i in 0 until node.childCount) textOf(node.getChild(i) ?: continue, depth + 1, out)
+        return out.toString()
     }
 
     /** 밴드 버튼 — 주: 상태색 바탕 r8 17 Bold 흰 / 보조: 흰 18% 바탕 r8 15 Medium 흰 88% */
