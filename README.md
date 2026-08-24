@@ -280,6 +280,7 @@ python eval.py --server http://127.0.0.1:8000 --fresh --stream
 ## 12. Docs
 
 - <kbd>「기능 명세」</kbd> - [docs/spec.md](docs/spec.md)
+- <kbd>「광고 판정 기준」</kbd> - [docs/judge.md](docs/judge.md)
 - <kbd>「UI 구현 현황」</kbd> - [docs/figma.md](docs/figma.md)
 - <kbd>「Firebase 설정」</kbd> - [docs/firebase.md](docs/firebase.md)
 - <kbd>「Azure 배포 기준」</kbd> - [docs/deploy.md](docs/deploy.md)
