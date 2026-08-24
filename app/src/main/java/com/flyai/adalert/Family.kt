@@ -327,6 +327,20 @@ object Family {
          * 광고가 데려간 **곳**이 위험했다는 뜻
          */
         val typeLabel: String get() = kindOf(type)
+
+        /**
+         * **진행이 실제로 멈췄는가** — 차단 지표는 전부 이것으로 센다 (이슈 #46).
+         *
+         * [blocked]만 세면 안 되는 이유: 그 필드가 true인 경로는 마스크 탭·가드 차단
+         * 둘뿐이라(광고가 이미 위험 표시된 뒤라야 함) 실사용에서 거의 안 쌓이고,
+         * 제일 흔한 "착지 후 HIGH 쉴드(돌아가기만)"는 blocked=false로 남아 있었다.
+         * 그 결과 리포트가 "차단 0건" 아래 "고위험 N건 자동 차단"을 나란히 보여줬다.
+         *
+         * 기록 쪽도 이제 HIGH 쉴드·APK를 blocked=true로 남기지만, **이미 쌓인 옛
+         * 기록**(HIGH+false)이 그대로라 여기서 보정한다. 검색 탐지(type="search")는
+         * 제외 — 막은 것이 아니라 알린 것이라 blocked=false가 의도다.
+         */
+        val stopped: Boolean get() = blocked || (risk == "HIGH" && type != "search")
     }
 
     const val KIND_SEARCH = "위험 검색"

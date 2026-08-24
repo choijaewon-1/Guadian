@@ -290,7 +290,7 @@ class GuardianHomeActivity : Activity() {
         })
         addView(TextView(this@GuardianHomeActivity).apply {
             // spec.md 5 · 오늘의 보호 결과 요약
-            val blocked = today.count { it.blocked }
+            val blocked = today.count { it.stopped }
             text = when {
                 quiet -> "지금 확인할 일은 없어요"
                 blocked > 0 -> "고위험 행동 ${blocked}건을 막았고 실제 피해는 없었어요"
@@ -422,7 +422,7 @@ class GuardianHomeActivity : Activity() {
                 text = buildString {
                     e.at?.let { append(hhmm.format(it)); append(" · ") }
                     append(e.typeLabel)
-                    if (e.blocked) append(" 차단")
+                    if (e.stopped) append(" 차단")
                 }
                 textSize = 13f
                 letterSpacing = -0.015f
@@ -436,7 +436,7 @@ class GuardianHomeActivity : Activity() {
         addView(TextView(this@GuardianHomeActivity).apply {
             text = when {
                 e.done -> "확인"
-                e.blocked -> "차단"
+                e.stopped -> "차단"
                 e.risk == "HIGH" -> "위험"
                 e.risk == "MEDIUM" -> "주의"
                 else -> "안내"
@@ -476,7 +476,7 @@ class GuardianHomeActivity : Activity() {
                 .putExtra("host", e.host)
                 .putExtra("reason", e.reason)
                 .putExtra("who", e.who)
-                .putExtra("blocked", e.blocked)
+                .putExtra("blocked", e.stopped)
                 .putExtra("done", e.done)
                 .putExtra("atMs", e.at?.time ?: 0L)
                 .putExtra("repeat", lastEvents.count { it.host.isNotEmpty() && it.host == e.host })
@@ -512,7 +512,7 @@ class GuardianHomeActivity : Activity() {
                     setPadding(0, 0, dp(8), 0)
                 })
                 addView(TextView(this@GuardianHomeActivity).apply {
-                    val all = today.all { it.blocked || it.done }
+                    val all = today.all { it.stopped || it.done }
                     text = if (today.isEmpty()) "기록 없음" else if (all) "모두 경고함" else "확인 필요"
                     textSize = 12f
                     gravity = Gravity.CENTER

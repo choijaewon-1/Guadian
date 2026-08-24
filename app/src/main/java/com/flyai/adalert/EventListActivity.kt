@@ -146,14 +146,14 @@ class EventListActivity : Activity() {
             else -> Triple("저위험", Look.MINT, Look.MINT_TINT)
         }
         val where = e.host.ifEmpty { "주소를 확인하지 못함" }
-        val what = e.typeLabel.ifEmpty { if (e.blocked) "위험 광고 차단" else "위험 사이트 이동" }
+        val what = e.typeLabel.ifEmpty { if (e.stopped) "위험 광고 차단" else "위험 사이트 이동" }
         return Row.bar(
             ctx = this,
             color = tone.line,
             title = "$where · $what",
             sub = buildString {
                 e.at?.let { append(hhmm.format(it)); append(" · ") }
-                append(if (e.blocked) "차단됨" else "안내함")
+                append(if (e.stopped) "차단됨" else "안내함")
                 if (e.done) append(" · 확인 완료")
             },
             badge = badge.first,
@@ -285,7 +285,7 @@ class EventListActivity : Activity() {
                 .putExtra("host", e.host)
                 .putExtra("reason", e.reason)
                 .putExtra("who", e.who)
-                .putExtra("blocked", e.blocked)
+                .putExtra("blocked", e.stopped)
                 .putExtra("done", e.done)
                 .putExtra("atMs", e.at?.time ?: 0L)
                 .putExtra("repeat", events.count { it.host.isNotEmpty() && it.host == e.host })
