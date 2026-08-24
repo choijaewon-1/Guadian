@@ -378,13 +378,7 @@ class Shield(
         box.setBackgroundColor(if (working) Color.TRANSPARENT else BAND)
 
         // 상태색 강조선 — 밴드 맨 위 가로 꽉 참 (2-5: 5 · 2-6: 6 · 2-8: 10). 확인 중엔 없음
-        if (!working) box.addView(View(service).apply {
-            setBackgroundColor(Look.color(accentOf(tone)))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(if (tone == COLOR_HIGH) 6 else 5)
-            )
-        })
+        if (!working) box.addView(accentLine(tone))
 
         val content = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
@@ -397,24 +391,29 @@ class Shield(
             )
         }
         box.addView(content)
+        // 아래도 같은 줄 — 위아래가 이어져 밴드가 한 덩어리로 읽힌다
+        if (!working) box.addView(accentLine(tone))
 
         // 픽토 — 차단은 빨간 원(88), 주의는 주황 삼각(100×88), 확인 중은 스피너, 그 외엔 탭 동심원
         content.addView(picto(tone, working))
 
         // 상태 칩 (2-5/2-6: 상태색 알약 · 12 Bold 흰 · 여백 12/6 · 픽토와 16 간격). 2-4에는 없음
+        // 광고 테두리의 파란 「광고」 배지와 **같은 모양·글씨체** — 색만 상태색.
+        // 같은 앱의 같은 종류 표식이 화면마다 다른 서체·다른 모서리로 나오면 따로 배운다
+        // ([AdDetectService.labelChip]와 같은 값: 15 Medium · 모서리 6 · 좌우 16)
         if (!working) content.addView(TextView(service).apply {
             text = chip ?: chipOf(tone)
-            textSize = 12f
-            letterSpacing = 0.01f
+            textSize = 15f
             includeFontPadding = false
-            typeface = Look.bold(service)
+            gravity = Gravity.CENTER
+            typeface = Look.medium(service)
             setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = Look.pill(service, accentOf(tone), 999)
+            setPadding(dp(16), 0, dp(16), 0)
+            background = Look.pill(service, accentOf(tone), Look.AD_BORDER_RADIUS)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+                dp(31)
+            ).apply { topMargin = dp(8) }   // 픽토에 붙여 아래 글자까지 함께 올림
         })
 
         // 제목 — 2-5/2-6: 24 Bold 흰 가운데 · 2-4 확인 중: 32 Bold
@@ -489,16 +488,21 @@ class Shield(
         })
     }
 
-    /** 밴드 버튼 — 주: 상태색 바탕 r8 17 Bold 흰 / 보조: 흰 18% 바탕 r8 15 Medium 흰 88% */
+    /** 밴드 버튼 — 글씨는 둘 다 17 Bold 흰. 바탕만 다름: 주 상태색 채움 / 보조 흰 18% (r8) */
     private fun bandButton(label: String, accent: String, filled: Boolean, onTap: () -> Unit) =
         TextView(service).apply {
             text = label
-            textSize = if (filled) 17f else 15f
+            textSize = 17f
             letterSpacing = -0.015f
             gravity = Gravity.CENTER
             includeFontPadding = false
-            typeface = if (filled) Look.bold(service) else Look.medium(service)
-            setTextColor(if (filled) Color.WHITE else Color.argb(224, 255, 255, 255))
+            // 굵기는 주·보조 같게 — 나란한 두 버튼의 글씨 무게가 다르면 하나가 눌러도
+            // 되는 것처럼 보인다. 크기·바탕으로만 주·보조를 구분한다
+            typeface = Look.bold(service)
+            // 주·보조 버튼의 글씨를 **크기·굵기·색까지 같게** 둔다. 무게가 다르면
+            // 어르신에게는 흐린 쪽이 "눌러도 되는 것"처럼 보인다 — 어느 쪽을 권하는지는
+            // 바탕색(상태색 채움 vs 흰 18%)만으로 말한다
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(if (filled) Look.color(accent) else Color.argb(46, 255, 255, 255))
                 cornerRadius = dp(8).toFloat()
@@ -506,6 +510,15 @@ class Shield(
             isClickable = true
             setOnClickListener { onTap() }
         }
+
+    /** 밴드 위·아래를 잇는 상태색 줄 */
+    private fun accentLine(tone: String) = View(service).apply {
+        setBackgroundColor(Look.color(accentOf(tone)))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(if (tone == COLOR_HIGH) 6 else 5)
+        )
+    }
 
     /** 픽토 자리. 확인 중은 돌아가는 스피너(피그마의 정지 PNG 대신), 나머지는 벡터 */
     private fun picto(tone: String, working: Boolean): View =
@@ -521,12 +534,11 @@ class Shield(
                     else -> R.drawable.ic_ov_tap
                 }
             ))
-            // 피그마: 차단 88×88 · 주의 100×88. 주의는 삼각형이라 같은 상자에 넣으면
-            // 채우는 면적이 원의 3/4 남짓이라 눈에 더 작게 보인다 — 비율을 지킨 채 키워
-            // 둘이 비슷한 덩치로 읽히게 한다 (이슈 #35)
+            // **높이는 두 화면 같게** — 밴드 높이가 어긋나면 같은 앱의 같은 종류 화면이
+            // 서로 다른 자리에 뜬다. 폭만 도형 비율대로 다르다 (삼각 108 · 원 88).
+            // 삼각형 도형의 여백은 ic_ov_warning.xml에서 잘라 냈다 (이슈 #35)
             layoutParams = LinearLayout.LayoutParams(
-                dp(if (tone == COLOR_MEDIUM) 152 else 88),
-                dp(if (tone == COLOR_MEDIUM) 133 else 88)
+                dp(if (tone == COLOR_MEDIUM) 108 else 88), dp(88)
             )
         }
 

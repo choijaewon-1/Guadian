@@ -73,6 +73,8 @@ internal class SerpGuard(
         const val ACCENT_WARN = "#FF8A1F"
         /** 차단의 주 버튼 바탕 */
         const val BUTTON_HIGH = "#E01F26"
+        /** 칩 모서리 — 광고 테두리(`Look.AD_BORDER_RADIUS`)와 같은 값 */
+        const val CHIP_RADIUS_DP = 6
 
         // ── 쓸어넘김 재생 (광고 쪽 가드와 같은 값) ──
         /** 재생 길이 하한·상한 */
@@ -366,12 +368,7 @@ internal class SerpGuard(
         val accent = if (guard.blocked) ACCENT_HIGH else ACCENT_WARN
 
         // 상태색 강조선 — 밴드 맨 위 가로 꽉 참
-        addView(View(context).apply {
-            setBackgroundColor(color(accent))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(if (guard.blocked) 6 else 5)
-            )
-        })
+        addView(accentLine(guard))
 
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -383,35 +380,39 @@ internal class SerpGuard(
             )
         }
         addView(content)
+        // 아래도 같은 줄 — 위아래가 이어져 밴드가 한 덩어리로 읽힌다
+        addView(accentLine(guard))
 
         // 픽토 — 주의는 삼각형이라 같은 상자에서 작게 보여 키운 값 (이슈 #35)
         content.addView(ImageView(context).apply {
             setImageDrawable(context.getDrawable(
                 if (guard.blocked) R.drawable.ic_ov_blocked else R.drawable.ic_ov_warning
             ))
+            // **높이는 두 화면 같게** — 밴드 높이가 어긋나면 같은 앱의 같은 종류 화면이
+            // 서로 다른 자리에 뜬다. 폭만 도형 비율대로 다르다 (삼각 108 · 원 88).
+            // 삼각형 도형의 여백은 ic_ov_warning.xml에서 잘라 냈다 (이슈 #35)
             layoutParams = LinearLayout.LayoutParams(
-                dp(if (guard.blocked) 88 else 152),
-                dp(if (guard.blocked) 88 else 133)
+                dp(if (guard.blocked) 88 else 108), dp(88)
             )
         })
 
-        // 상태 칩
+        // 상태 칩 — 광고 테두리의 파란 「광고」 배지와 **같은 모양·글씨체**, 색만 상태색
+        // (15 Medium · 모서리 6 · 좌우 16 · 높이 31)
         content.addView(TextView(context).apply {
             text = if (guard.blocked) "차단" else "주의"
-            textSize = 12f
-            letterSpacing = 0.01f
+            textSize = 15f
             includeFontPadding = false
-            typeface = bold()
+            gravity = Gravity.CENTER
+            typeface = medium()
             setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(16), 0, dp(16), 0)
             background = GradientDrawable().apply {
                 setColor(color(accent))
-                cornerRadius = dp(999).toFloat()
+                cornerRadius = dp(CHIP_RADIUS_DP).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(31)
+            ).apply { topMargin = dp(8) }   // 픽토에 붙여 아래 글자까지 함께 올림
         })
 
         content.addView(TextView(context).apply {
@@ -549,16 +550,29 @@ internal class SerpGuard(
         return out.toString()
     }
 
-    /** 밴드 버튼 — 주: 상태색 바탕 r8 17 Bold 흰 / 보조: 흰 18% 바탕 r8 15 Medium 흰 88% */
+    /** 밴드 위·아래를 잇는 상태색 줄 */
+    private fun accentLine(guard: Guard) = View(context).apply {
+        setBackgroundColor(color(if (guard.blocked) ACCENT_HIGH else ACCENT_WARN))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (guard.blocked) 6 else 5)
+        )
+    }
+
+    /** 밴드 버튼 — 글씨는 둘 다 17 Bold 흰. 바탕만 다름: 주 상태색 채움 / 보조 흰 18% (r8) */
     private fun bandButton(label: String, accent: String, filled: Boolean, onTap: () -> Unit) =
         TextView(context).apply {
             text = label
-            textSize = if (filled) 17f else 15f
+            textSize = 17f
             letterSpacing = -0.015f
             gravity = Gravity.CENTER
             includeFontPadding = false
-            typeface = if (filled) bold() else medium()
-            setTextColor(if (filled) Color.WHITE else Color.argb(224, 255, 255, 255))
+            // 굵기는 주·보조 같게 — 나란한 두 버튼의 글씨 무게가 다르면 하나가 눌러도
+            // 되는 것처럼 보인다. 크기·바탕으로만 주·보조를 구분한다
+            typeface = bold()
+            // 주·보조 버튼의 글씨를 **크기·굵기·색까지 같게** 둔다. 무게가 다르면
+            // 어르신에게는 흐린 쪽이 "눌러도 되는 것"처럼 보인다 — 어느 쪽을 권하는지는
+            // 바탕색(상태색 채움 vs 흰 18%)만으로 말한다
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(if (filled) color(accent) else Color.argb(46, 255, 255, 255))
                 cornerRadius = dp(8).toFloat()
