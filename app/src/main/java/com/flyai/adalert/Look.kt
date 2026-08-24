@@ -105,6 +105,25 @@ object Look {
     const val SETUP_TITLE_INK = "#0D1220"
     const val SETUP_DESC_INK = "#525C6E"
 
+    // ── 광고 테두리 ───────────────────────────────────────────────────────────
+    //
+    // 서비스가 그리고([AdDetectService]) 내 정보 화면이 설정한다([MeActivity]).
+    // 두 곳이 같은 값을 봐야 하므로 색과 같은 자리에 둔다.
+    /** 기본 두께(dp) — 피그마 v2 2-1 AdArea/Outline */
+    const val AD_BORDER_W = 4
+    /**
+     * 사용자가 올릴 수 있는 상한. 시력 편차가 커서 기본 4dp를 못 알아보는 경우가 있다.
+     *
+     * 테두리는 광고 영역 **안쪽**에 그려져 광고 자체의 여백보다 두꺼우면 내용을 덮는다 —
+     * 실측(2026-08-24): blog.naver.com 광고는 8.53dp, cnuclinic.co.kr은 10.31dp에서 닿기 시작.
+     * 그래도 12까지 연 것은 "가려도 잘 보이는 쪽"을 어르신이 고를 수 있게 하려는 것
+     */
+    const val AD_BORDER_MAX = 12
+    /** 모서리 반경 — 시안 12에서 덜 둥글게 조정 */
+    const val AD_BORDER_RADIUS = 6
+    /** 두께 설정이 저장되는 열쇠 (prefs `settings`) */
+    const val AD_BORDER_KEY = "border_w"
+
     // ── 위험도 ────────────────────────────────────────────────────────────────
     //
     // 시안의 네 가지 색 그대로. 뜻은 우리 쪽 규칙 —

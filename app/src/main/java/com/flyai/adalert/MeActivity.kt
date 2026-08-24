@@ -3,6 +3,8 @@ package com.flyai.adalert
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -10,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 /**
@@ -97,6 +100,8 @@ class MeActivity : Activity() {
             body.addView(Home.label(this, "알림 방식", 15f))
             body.addView(card(
                 toggleRow("화면에 표시", "광고에 테두리와 배지를 그려요", "visual"),
+                divider(),
+                borderWidthRow(),
                 divider(),
                 toggleRow("투터치", "광고는 한 번 더 눌러야 열려요 (기본)", "twotouch"),
                 divider(),
@@ -280,6 +285,78 @@ class MeActivity : Activity() {
             prefs.edit().putBoolean(key, on).apply()
         }
     )
+
+    /**
+     * 테두리 두께 슬라이더 (이슈 #14).
+     *
+     * [row]를 쓰지 않는 이유 — 슬라이더는 폭을 다 써야 해서 제목 오른쪽이 아니라 아래로 내려간다.
+     *
+     * **숫자 대신 미리보기.** "8dp"가 얼마나 굵은지는 아무도 모른다. 오른쪽에 실제 테두리를
+     * 그린 상자를 두어 고르는 즉시 보이게 한다 — 광고 화면으로 나가 확인할 필요 없음.
+     *
+     * "화면에 표시"가 꺼져 있어도 **그대로 둔다.** 껐다 켤 때를 대비해 미리 정해 둘 수 있어야 하고,
+     * 흐리게 처리하면 왜 못 만지는지 어르신이 알기 어렵다.
+     */
+    private fun borderWidthRow(): View {
+        val min = Look.AD_BORDER_W
+        val max = Look.AD_BORDER_MAX
+        val now = prefs.getInt(Look.AD_BORDER_KEY, Look.AD_BORDER_W)
+            .coerceIn(min, max)
+
+        // 미리보기 — 광고 테두리와 같은 색·같은 모서리 규칙
+        val preview = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(if (big) 68 else 60), dp(if (big) 44 else 38))
+        }
+        fun paint(w: Int) {
+            preview.background = GradientDrawable().apply {
+                setStroke(dp(w), Look.color(Look.UNKNOWN))
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(maxOf(Look.AD_BORDER_RADIUS, w)).toFloat()
+            }
+        }
+        paint(now)
+
+        val bar = SeekBar(this).apply {
+            this.max = max - min
+            progress = now - min
+            // 어르신 손가락에 맞춰 손잡이를 기본(실측 약 14dp)의 두 배로 키운다.
+            // 트랙 채운 색과 같은 파랑이라 오른쪽으로 갈수록 묻히므로 흰 테를 둘러 구분한다
+            val knob = dp(if (big) 32 else 28)
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Look.color(Look.MINT))
+                setStroke(dp(3), Color.WHITE)
+                setSize(knob, knob)
+            }
+            // setThumb()은 손잡이가 트랙 양 끝에 반씩 걸치도록 offset을 폭의 절반으로 잡는다.
+            // 좌우 여백이 0이라 걸친 만큼 뷰 밖으로 나가 반원으로 잘렸다 — 0으로 되돌려
+            // 트랙 안쪽에 세운다 (이슈 #14 후속). 여백을 주는 대신 이 방법을 쓴 이유는
+            // 트랙 양 끝이 위 제목·설명 글과 같은 세로선에 맞아야 하기 때문
+            thumbOffset = 0
+            setPadding(0, dp(8), 0, dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, value: Int, fromUser: Boolean) {
+                    val w = value + min
+                    paint(w)
+                    // 끄는 도중에도 저장 — 서비스는 매 스캔 다시 읽으므로 광고 화면과 나란히
+                    // 두고 조절하면 곧바로 반영된다
+                    prefs.edit().putInt(Look.AD_BORDER_KEY, w).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar) = Unit
+            })
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(if (big) 12 else 10), 0, dp(if (big) 12 else 10))
+            addView(row("테두리 두께", "광고 테두리를 더 굵게 볼 수 있어요", right = preview))
+            addView(bar)
+        }
+    }
 
     /**
      * 카드 안의 한 줄 (피그마 A01 카드 줄: 제목 15 Bold #0D1220 · 오른쪽 값/꺾쇠).
