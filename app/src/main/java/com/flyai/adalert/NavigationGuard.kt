@@ -20,6 +20,13 @@ class NavigationGuard {
     private companion object {
         const val TAG = "NavGuard"
         const val PROMPT_MS = 12_000L
+        /**
+         * 되돌아가기로 안내를 끄는 데 필요한 최소 경과. 안내 시작 후 이 안에 출발지로 돌아온 것은
+         * 사용자 동작이 아니라 주소창 잡음 — 크롬이 광고를 새 탭으로 열 때 주소창이 0.4초쯤 원래
+         * 사이트를 다시 보임(실측 2026-08-24 nate → tworld). 그때 안내를 끄면 착지 페이지의 쉴드가
+         * 걷힌 채로 남음. 페이지를 읽고 돌아오는 데 1.5초는 걸림
+         */
+        const val BACK_MIN_MS = 1_500L
         /** 웹이 안 보이던 화면(탭 목록·새 탭)을 거친 직후의 주소 변화 = 탭 전환으로 간주 */
         const val TAB_SWITCH_WINDOW_MS = 5_000L
         /**
@@ -63,6 +70,8 @@ class NavigationGuard {
     private val appStack = mutableListOf<String>()
     private var lastSite: String? = null
     private var promptUntil = 0L
+    /** 지금 살아 있는 안내의 시작 시각. [BACK_MIN_MS] 판정용 */
+    private var promptStartedAt = 0L
     /** 지금 이어지고 있는 "웹이 안 보이는" 구간의 시작. NEVER면 웹이 보이는 중 */
     private var blankStart = NEVER
     /** 그 구간에서 마지막으로 웹이 안 보인다고 확인한 시각 */
@@ -137,6 +146,7 @@ class NavigationGuard {
                     appStack.add(pkg)
                     leavesApp = true
                     promptUntil = now + PROMPT_MS
+                    promptStartedAt = now
                     trace("app $prevPkg -> $pkg : PROMPT (앱으로 강제 이동) stack=$appStack")
                 }
                 else -> {
@@ -183,12 +193,19 @@ class NavigationGuard {
                 }
                 trace("site $lastSite -> $site : $why stack=$siteStack")
                 when {
-                    goingBack -> while (siteStack.size > backTo + 1) siteStack.removeAt(siteStack.size - 1)
+                    goingBack -> {
+                        while (siteStack.size > backTo + 1) siteStack.removeAt(siteStack.size - 1)
+                        // 안내 종료 — 앱 되돌아가기(위)와 동일. 남겨 두면 12초 안에 시스템 뒤로가기로
+                        // 복귀한 출발지가 강제 이동으로 읽혀 쉴드 재표시 (실측 2026-08-24: 쿠팡 → 네이트).
+                        // 단 안내 직후의 복귀는 주소창 잡음이라 유지 ([BACK_MIN_MS])
+                        if (now - promptStartedAt >= BACK_MIN_MS) promptUntil = 0
+                    }
                     tabSwitch -> { siteStack.clear(); siteStack.add(site) }
                     lastSite != null -> {
                         siteStack.add(site)
                         leavesApp = false
                         promptUntil = now + PROMPT_MS
+                        promptStartedAt = now
                     }
                     else -> siteStack.add(site)
                 }
