@@ -170,15 +170,16 @@ https://adalert-judge.azurewebsites.net
   "type": "blocklist",
   "reason": "악성 사이트로 신고된 곳이에요.",
   "advice": "들어가지 마시고 돌아가세요.",
-  "site": "unknown-download.site"
+  "site": "unknown-download.site",
+  "at": null // 실제 도착한 등록 도메인 — LLM 판정 경로에서 채움, 빠른 길·공용 호스팅 대조용
 }
 ```
 
 `stream=true` 응답: `application/x-ndjson`
 
 ```jsonc
-{ "early": true, "risk": "LOW", "site": "shop.example" }
-{ "risk": "LOW", "type": "none", "reason": "...", "advice": "...", "site": "shop.example" }
+{ "early": true, "risk": "LOW", "site": "shop.example", "at": "shop.example" }
+{ "risk": "LOW", "type": "none", "reason": "...", "advice": "...", "site": "shop.example", "at": "shop.example" }
 ```
 
 ### Risk
@@ -207,7 +208,8 @@ urgency · investment · contentfarm · unverifiable · none · blocklist
 | :-- | :-- | :-- |
 | `ANTHROPIC_API_KEY` | 없음 | Claude API 키 |
 | `JUDGE_MODEL` | `claude-haiku-4-5` | 판정 모델 |
-| `DB_PATH` | `/home/judgments.db` | SQLite DB 경로 |
+| `DB_PATH` | `/home/judgments.db` | 판정 기록 SQLite 경로 |
+| `BL_PATH` | `/home/blocklist.db` | 차단 목록 SQLite 경로 — 판정 기록과 분리 (손상 시 빠른 길만 비활성) |
 | `FIREBASE_SA_PATH` | `/home/firebase-sa.json` | FCM 서비스 계정 키 |
 | `JUDGE_AGENT` | `1` | `0`이면 도구 없는 단일 판정 |
 | `JUDGE_ONESHOT` | `1` | 프리페치 기반 왕복 1회 판정 |
@@ -251,6 +253,7 @@ python test_agent.py
 python test_prejudge.py
 python smoke.py [llm]
 python smoke_stream.py
+python smoke_cachekey.py
 python eval.py --server http://127.0.0.1:8000
 python eval.py --server http://127.0.0.1:8000 --fresh --stream
 ```
