@@ -22,6 +22,7 @@ app/google-services.json
 # 이 파일 하나로 프로젝트 주인 자격 전부 — 절대 커밋 금지
 server/*firebase-adminsdk*.json
 server/service-account*.json
+firebase-sa.json
 
 # 서버
 server/.venv/
@@ -31,3 +32,7 @@ server/judgments.db
 
 # 빌드한 APK — 바이너리, 저장소 크기만 증가
 *.apk
+
+# 배포 산출물 — 배포마다 재생성
+/deploy.zip
+/rollback.zip
