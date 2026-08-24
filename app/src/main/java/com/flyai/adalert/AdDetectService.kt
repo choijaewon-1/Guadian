@@ -2658,6 +2658,9 @@ class AdDetectService : AccessibilityService() {
         }
 
         shownRegions = regions
+        // 마스크도 같은 표본으로 이동 — 테두리만 따라가고 마스크가 제자리면 위험 광고는
+        // 드러나고 마스크는 밑에서 올라온 기사를 덮는다 (이슈 #43, 실기기 재현)
+        adCover.moveAuto(regions.filterIndexed { i, _ -> shownMarks.getOrNull(i) == "HIGH" })
         // 안 움직였으면 배치 무변경 (매번 부르면 쓸데없는 레이아웃이 32ms마다 돎).
         // 감춰 둔 상태에서 좌표가 돌아왔으면 좌표가 같더라도 재표시 필요.
         if (regions != prev || bordersHidden) layoutBorders(regions)

@@ -33,9 +33,15 @@ import android.widget.TextView
  * 뒤에만 표시 → 광고 오탭으로 끌려가는 것 차단이 목적.
  * 커버 자체 탭 = 해제 → 사용자는 언제든 되돌리기 가능.
  *
- * ## 스크롤 시 해제
- * 커버는 좌표 미추적. 화면이 구르면 광고도 함께 밀려 올라가므로 유지 이유 없음,
- * 잘못 덮었어도 스크롤 한 번이면 해제.
+ * ## 스크롤 추적
+ * 사용자가 「광고 닫기」로 덮은 커버는 좌표 미추적 — 화면이 구르면 광고도 함께 밀려
+ * 올라가므로 유지 이유 없고, 잘못 덮었어도 스크롤 한 번이면 해제.
+ *
+ * **자동(위험 판정) 마스크는 다르다.** 이 창은 위험 광고로 가는 탭을 막는 것이 존재
+ * 이유라, 스크롤 중 제자리에 남으면 광고는 드러나고 마스크는 밑에서 올라온 기사를
+ * 덮는다 — 위험은 노출되고 멀쩡한 기사 터치는 먹는 이중 실패(이슈 #43, 실기기 재현).
+ * 그래서 테두리 추적([AdDetectService.moveBorders])이 표본을 읽을 때마다 [moveAuto]로
+ * 함께 이동한다.
  */
 class AdCoverOverlay(private val context: Context) {
 
@@ -84,6 +90,34 @@ class AdCoverOverlay(private val context: Context) {
         if (panels.isNotEmpty() && current == regions) return
         cover(regions, text, dismissible = false)
         auto = true
+    }
+
+    /**
+     * 스크롤 추적 — 이미 덮인 **자동** 마스크를 새 좌표로 이동 (이슈 #43).
+     *
+     * 테두리 추적과 같은 표본(32ms)으로 불린다. 창을 지웠다 다시 붙이지 않고
+     * [WindowManager.updateViewLayout]으로 자리만 옮긴다 — 재생성은 깜빡임이고,
+     * 그 사이 광고가 드러난다.
+     *
+     * 구성이 바뀌는 경우(광고 수 증감)는 여기서 처리하지 않는다 — 다음 스캔의
+     * [syncAuto]가 정확한 목록으로 다시 동기화한다. [current]를 함께 갱신해야
+     * 그 [syncAuto]가 "같은 자리"로 보고 재생성을 건너뛴다.
+     */
+    fun moveAuto(regions: List<Rect>) {
+        if (!auto || panels.isEmpty()) return
+        if (regions.size != panels.size) return
+        if (regions == current) return
+        current = regions.map { Rect(it) }
+        for ((i, view) in panels.withIndex()) {
+            val r = regions[i]
+            if (r.width() <= 0 || r.height() <= 0) continue
+            val lp = view.layoutParams as? WindowManager.LayoutParams ?: continue
+            lp.width = r.width()
+            lp.height = r.height()
+            lp.x = r.left
+            lp.y = r.top
+            runCatching { windowManager.updateViewLayout(view, lp) }
+        }
     }
 
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
