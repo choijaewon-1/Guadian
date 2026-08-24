@@ -38,19 +38,19 @@ GuADian의 기준은 광고 제거가 아니라 광고 인지 보조입니다. �
 
 ## 2. What It Does
 
-**광고 인지 보조**
+**01 광고 인지 보조**
 
 접근성 트리에서 광고 라벨, iframe/id, 광고망 도메인을 읽어 광고 영역에 테두리를 표시합니다. 광고 진입 방식은 사용자 설정 기준입니다. 투터치 보호를 켜면 첫 터치에는 광고임을 알려 주고 4초 안 두 번째 터치로 진입하며, 꺼 두면 원터치 진입 흐름을 유지합니다. 광고주 관점에서도 정상 광고 노출·진입 흐름은 유지하고, 광고 제거·숨김·클릭 조작은 하지 않습니다.
 
-**위험 진입 차단**
+**02 위험 진입 차단**
 
 광고 클릭 직후 서버에 도착지 판정을 요청하고 쉴드 오버레이로 사용자를 잠시 멈춥니다. `HIGH`는 돌아가기만, `MEDIUM`과 `UNKNOWN`은 돌아가기 또는 그래도 보기를 제공합니다. 이미 아는 고위험 광고는 `/peek` 캐시로 클릭 전 빨간 테두리와 마스킹을 적용합니다.
 
-**검색·설치 흐름 확장**
+**03 검색·설치 흐름 확장**
 
 Google, Naver, Daum, Bing 검색 결과는 서버 없이 온디바이스 규칙으로 판정합니다. 스토어 밖 APK 다운로드·설치 흐름은 설치 차단 쉴드로 분리해 막습니다.
 
-**가족 기록과 알림**
+**04 가족 기록과 알림**
 
 위험 이벤트는 Firestore에 기록되고 보호자 화면에 실시간으로 반영됩니다. 고위험은 항상 알림, 중위험은 14일 내 같은 사이트 재조우 시 알림 기준입니다.
 
@@ -95,52 +95,12 @@ Google, Naver, Daum, Bing 검색 결과는 서버 없이 온디바이스 규칙�
 
 ### System Overview
 
-```text
-Android App
- ├─ AccessibilityService
- │   ├─ 광고 영역 감지
- │   ├─ 투터치 가드
- │   ├─ 쉴드 오버레이
- │   └─ 검색 결과 위험 배지
- │
- ├─ Firebase
- │   ├─ 가족 코드 + PIN 로그인
- │   ├─ 위험 기록 저장
- │   └─ 보호자 FCM 토큰 조회
- │
- └─ FastAPI Judge Server
-     ├─ /peek   기존 위험도 조회
-     ├─ /judge  클릭 후 실제 판정
-     ├─ /notify 보호자 FCM 발송
-     └─ /recent 최근 판정 확인
+```
 ```
 
 ### Judge Flow
 
-```text
-광고 클릭
-  ↓
-첫 홉 URL /judge 요청
-  ↓
-서버 fast-path
-  ├─ 차단 목록 조회
-  ├─ 광고 식별키 캐시 조회
-  └─ 사이트 캐시 조회
-  ↓
-미적중 시 프리페치
-  ├─ 페이지 본문
-  ├─ 페이지 신호
-  ├─ 차단 목록
-  ├─ 기존 판정 기록
-  ├─ 공식 도메인 표
-  └─ 도메인 등록일
-  ↓
-Claude 판정
-  ↓
-LOW      → 쉴드 해제
-MEDIUM   → 돌아가기 / 그래도 보기
-HIGH     → 돌아가기만
-UNKNOWN  → 확인 불가 안내 + 선택지
+```
 ```
 
 ---
@@ -319,11 +279,9 @@ python eval.py --server http://127.0.0.1:8000 --fresh --stream
 
 ## 12. Docs
 
-| 문서 | 내용 |
-| :-- | :-- |
-| [docs/spec.md](docs/spec.md) | 기능 명세 |
-| [docs/figma.md](docs/figma.md) | UI 구현 현황 |
-| [docs/firebase.md](docs/firebase.md) | Firebase 설정 |
-| [docs/deploy.md](docs/deploy.md) | Azure 배포 기준 |
-| [docs/presentation-qa.md](docs/presentation-qa.md) | 발표 Q&A |
-| [docs/convention.md](docs/convention.md) | 협업 규칙 |
+- <kbd>「기능 명세」</kbd> - [docs/spec.md](docs/spec.md)
+- <kbd>「UI 구현 현황」</kbd> - [docs/figma.md](docs/figma.md)
+- <kbd>「Firebase 설정」</kbd> - [docs/firebase.md](docs/firebase.md)
+- <kbd>「Azure 배포 기준」</kbd> - [docs/deploy.md](docs/deploy.md)
+- <kbd>「발표 Q&A」</kbd> - [docs/presentation-qa.md](docs/presentation-qa.md)
+- <kbd>「협업 규칙」</kbd> - [docs/convention.md](docs/convention.md)
