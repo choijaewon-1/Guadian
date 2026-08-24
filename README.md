@@ -67,7 +67,7 @@ GuADian의 기준은 광고 제거가 아니라 광고 인지 보조입니다. �
 
 `app/`은 접근성 서비스, 광고 감지, 쉴드 UI, 가족 화면을 담당합니다. `server/`는 FastAPI 판정 API, Claude 판정, 캐시, 차단 목록을 맡습니다.
 
-`firebase/`에는 가족 계정 데이터 접근을 제한하는 Firestore 보안 규칙이 있고, `docs/`에는 기능 명세, 배포 기준, Firebase 설정, 발표 Q&A가 정리되어 있습니다.
+`firebase/`에는 가족 계정 데이터 접근을 제한하는 Firestore 보안 규칙이 있고, `docs/`에는 기능 명세, 판정 기준, 배포 기준, Firebase 설정, 발표 Q&A가 정리되어 있습니다.
 
 ---
 

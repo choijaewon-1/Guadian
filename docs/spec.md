@@ -3,6 +3,7 @@
 앱 「GuADian」 기능별 동작 기준과 구현 여부
 
 - 화면 기준 [[figma.md]](figma.md)
+- 판정 기준 [[judge.md]](judge.md)
 - 협업 규칙 [[convention.md]](convention.md)
 
 ### Table of Contents

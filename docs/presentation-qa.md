@@ -4,6 +4,7 @@
 
 - 기능 기준 [[spec.md]](spec.md)
 - 배포 기준 [[deploy.md]](deploy.md)
+- 판정 기준 [[judge.md]](judge.md)
 - 판정 서버 [[server/main.py]](../server/main.py) · [[server/judge_agent.py]](../server/judge_agent.py)
 
 ### Table of Contents
