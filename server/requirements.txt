@@ -1,7 +1,7 @@
-fastapi
-uvicorn
-anthropic
-requests
-beautifulsoup4
-google-auth
-lxml
+fastapi==0.141.1
+uvicorn==0.52.4
+anthropic==1.0.0
+requests==2.34.2
+beautifulsoup4==4.15.0
+google-auth==2.56.3
+lxml==6.1.2
