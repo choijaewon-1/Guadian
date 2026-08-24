@@ -53,15 +53,15 @@
 ### 1. App
 
 ```bash
-git clone https://github.com/jisu217/GuADian.git
-cd GuADian
+git clone https://github.com/SKT-FLY-AI-TEAM-6/GuADian23.git
+cd GuADian23
 
 # app/google-services.json 배치 (커밋 금지) — 발급 방법은 docs/firebase.md
 ./gradlew assembleDebug        # JDK 17 필요 (JAVA_HOME) · Gradle 8.7은 래퍼가 내려받음
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-설치 후 설정 › 접근성 › GuADian 활성화 (재설치 시마다 해제됨).
+설치 후 설정 › 접근성 › GuADian 활성화. 덮어쓰기 설치(`adb install -r`)에는 유지되고, 앱을 지우고 다시 설치하면 다시 켜야 함.
 
 ### 2. Server (local)
 
@@ -107,14 +107,16 @@ GuADian
 │   ├── main.py                            # API · 캐시 · 차단 목록
 │   ├── judge_agent.py                     # Claude 에이전트
 │   ├── eval.py · eval_set.json            # 정확도 평가
-│   └── test_agent.py · test_prejudge.py · smoke.py · smoke_cachekey.py
+│   └── test_agent.py · test_prejudge.py · smoke.py · smoke_stream.py · smoke_cachekey.py
 ├── firebase/
 │   └── firestore.rules
 ├── docs/
 │   ├── spec.md                            # 기능 명세
 │   ├── figma.md                           # UI 구현 현황
 │   ├── firebase.md                        # Firebase 설정
-│   └── deploy.md                          # 판정 서버 배포
+│   ├── deploy.md                          # 판정 서버 배포
+│   ├── convention.md                      # 이슈 · 브랜치 · 커밋 · PR 규칙
+│   └── presentation-qa.md                 # 발표 Q&A 대비 (질문 · 답변 · 근거)
 └── build.gradle · settings.gradle · gradlew
 ```
 
