@@ -100,6 +100,29 @@ DB_PATH = os.environ.get(
     "DB_PATH", "/home/judgments.db" if os.path.isdir("/home") else "judgments.db"
 )
 
+# 차단 목록 DB — 판정 기록과 **다른 파일**. 2026-08-24 손상 사고: 배포 재시작이
+# 26만 행 쓰기를 끊어 judgments.db 전체가 malformed, 판정 기록까지 인질
+# 분리하면 목록 파일은 깨져도 버리고 다시 받으면 끝 — 판정 기록은 무사
+# 옛 위치(judgments.db 안)의 blocklist 테이블은 잔존·미사용 — 26만 행 DROP이
+# 또 다른 잠금을 만들므로 수동 정리 대상
+BL_PATH = os.environ.get(
+    "BL_PATH", "/home/blocklist.db" if os.path.isdir("/home") else "blocklist.db"
+)
+
+_bl_ready = False
+
+
+def _bldb() -> sqlite3.Connection:
+    global _bl_ready
+    conn = sqlite3.connect(BL_PATH)
+    if not _bl_ready:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS blocklist("
+            " domain TEXT PRIMARY KEY, source TEXT, at TEXT)"
+        )
+        _bl_ready = True
+    return conn
+
 
 _schema_ready = False
 
@@ -130,12 +153,6 @@ def _db() -> sqlite3.Connection:
     # "LLM/DB/룰의 연결"을 그림이 아니라 실제 기록으로 보여주는 용도
     if "trace" not in cols:
         conn.execute("ALTER TABLE judgments ADD COLUMN trace TEXT")
-    # 악성 도메인 목록. 판정 기록과 같은 파일에 보관 — 애저 /home은 재배포에도
-    # 유지되므로 서버 재기동 시 목록 처음부터 재수신 불필요
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS blocklist("
-        " domain TEXT PRIMARY KEY, source TEXT, at TEXT)"
-    )
     _schema_ready = True
     return conn
 
@@ -160,8 +177,11 @@ def _parse_list(text: str) -> set[str]:
 
 def blocklist_age_s() -> float | None:
     """목록 마지막 수신 후 경과 시간. 수신 이력 없으면 None."""
-    with _db() as db:
-        row = db.execute("SELECT at FROM blocklist LIMIT 1").fetchone()
+    try:
+        with _bldb() as db:
+            row = db.execute("SELECT at FROM blocklist LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return None
     if not row or not row[0]:
         return None
     try:
@@ -201,15 +221,34 @@ def _sources_match() -> bool:
     """
     global _sources_have
     if _sources_have is None:
-        with _db() as db:
-            _sources_have = {r[0] for r in db.execute("SELECT DISTINCT source FROM blocklist")}
+        try:
+            with _bldb() as db:
+                _sources_have = {r[0] for r in db.execute("SELECT DISTINCT source FROM blocklist")}
+        except sqlite3.Error:
+            return True   # 목록 잠김·손상 — 이번 판은 갱신 보류, 다음 요청에 재시도
     return _sources_have == {name for name, _ in BLOCKLISTS}
 
 
 def _do_refresh() -> None:
-    global _refreshing
+    global _refreshing, _bl_ready
     try:
         _fetch_blocklist()
+    except sqlite3.DatabaseError as e:
+        # malformed = 목록 파일 손상. 판정 기록과 분리된 파일이라 버리고 새로 받으면 끝(1회 재시도)
+        # 잠김(locked)은 손상이 아님 — 파일 삭제 금지, 다음 주기에 재시도
+        if "malformed" in str(e):
+            log.warning(f"blocklist DB 손상 — 파일 재생성 후 재수신: {e}")
+            try:
+                os.remove(BL_PATH)
+            except OSError:
+                pass
+            _bl_ready = False
+            try:
+                _fetch_blocklist()
+            except Exception as e2:
+                log.warning(f"blocklist 재수신 실패: {e2}")
+        else:
+            log.warning(f"blocklist 갱신 실패: {e}")
     except Exception as e:
         log.warning(f"blocklist 갱신 실패: {e}")
     finally:
@@ -237,7 +276,7 @@ def _fetch_blocklist() -> int:
     # 통째로 교체. 누적 없음 → 크기 증가 없음 —
     # 지운 자리는 SQLite가 재사용하므로 파일도 비대화 없음
     now = datetime.now(KST).isoformat(timespec="seconds")
-    with _db() as db:
+    with _bldb() as db:
         db.execute("DELETE FROM blocklist")
         db.executemany(
             "INSERT OR IGNORE INTO blocklist(domain, source, at) VALUES(?,?,?)",
@@ -251,8 +290,11 @@ def _fetch_blocklist() -> int:
 
 
 def blocklist_count() -> int:
-    with _db() as db:
-        return db.execute("SELECT COUNT(*) FROM blocklist").fetchone()[0]
+    try:
+        with _bldb() as db:
+            return db.execute("SELECT COUNT(*) FROM blocklist").fetchone()[0]
+    except sqlite3.Error:
+        return -1   # 목록 잠김·손상 — 서버는 계속 동작, 빠른 길만 비활성
 
 
 def blocked_by(url: str) -> str | None:
@@ -269,12 +311,15 @@ def blocked_by(url: str) -> str | None:
     cands = [".".join(parts[i:]) for i in range(len(parts) - 1)]
     if not cands:
         return None
-    with _db() as db:
-        row = db.execute(
-            f"SELECT source FROM blocklist WHERE domain IN ({','.join('?' * len(cands))})"
-            " LIMIT 1",
-            cands,
-        ).fetchone()
+    try:
+        with _bldb() as db:
+            row = db.execute(
+                f"SELECT source FROM blocklist WHERE domain IN ({','.join('?' * len(cands))})"
+                " LIMIT 1",
+                cands,
+            ).fetchone()
+    except sqlite3.Error:
+        return None   # 목록 잠김·손상 — 빠른 길만 포기, 판정은 LLM이 계속
     return row[0] if row else None
 
 
@@ -290,14 +335,17 @@ def blocked_many(urls: list[str]) -> set[str]:
     every = sorted({d for ds in cands.values() for d in ds})
     if not every:
         return set()
-    with _db() as db:
-        found = {
-            r[0]
-            for r in db.execute(
-                f"SELECT domain FROM blocklist WHERE domain IN ({','.join('?' * len(every))})",
-                every,
-            )
-        }
+    try:
+        with _bldb() as db:
+            found = {
+                r[0]
+                for r in db.execute(
+                    f"SELECT domain FROM blocklist WHERE domain IN ({','.join('?' * len(every))})",
+                    every,
+                )
+            }
+    except sqlite3.Error:
+        return set()   # 목록 잠김·손상 — 사전 표시만 보류
     return {u for u, ds in cands.items() if any(d in found for d in ds)}
 
 
