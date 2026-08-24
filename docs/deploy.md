@@ -69,7 +69,7 @@ az webapp deploy -n adalert-judge -g adalert-rg --src-path ../deploy.zip --type 
 
 | 경로 | 무엇 | 지워지면 |
 | :-- | :-- | :-- |
-| `/home/home/firebase-sa.json` | FCM 서비스 계정 키 | 보호자 알림 전부 중단 (`/health`의 `push`가 `false`) |
+| `/home/firebase-sa.json` | FCM 서비스 계정 키 | 보호자 알림 전부 중단 (`/health`의 `push`가 `false`) |
 | `/home/judgments.db` | 판정 기록 · 차단 목록 캐시 · 도메인 등록일 | 판정 캐시 소멸 → 같은 광고를 매번 LLM에 재질의 |
 
 서비스 계정 키는 **비밀번호에 준하는 값**. 저장소에 커밋 금지(`.gitignore` 등재), 로컬에도 남기지 말 것

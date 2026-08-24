@@ -34,7 +34,7 @@ class HttpJudge : Judge {
         private const val BASE_URL = "https://adalert-judge.azurewebsites.net"
 
         /**
-         * 서버 대기 상한. 쉴드의 8초 타임아웃보다 안쪽 필수 —
+         * 서버 대기 상한. 쉴드의 12초 타임아웃보다 안쪽 필수 —
          * 여기서 늦게 실패하면 UNKNOWN 화면조차 쉴드 타임아웃에 선점당함.
          */
         private const val CONNECT_TIMEOUT_MS = 3_000
