@@ -351,7 +351,10 @@ class GuardianHomeActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(8), dp(14))
             })
             setOnClickListener {
-                Home.open(this@GuardianHomeActivity, SetupActivity::class.java)
+                // 시안 흐름(1036:4) — 「시작 홈(미연결) → 연결 코드 받기 → P05 연결 보내기」.
+                // P01(보호 설정)로 보내고 있었는데, 이 화면에 닿았다는 것 자체가 네 걸음을
+                // 이미 지났다는 뜻이다. 남은 일은 코드를 꺼내 가족에게 건네는 것뿐
+                Home.open(this@GuardianHomeActivity, InviteActivity::class.java)
             }
         })
     }

@@ -39,8 +39,10 @@ class DoneActivity : Activity() {
             top = 298,          // 시안 체크 y=346
             senior = true,      // 어르신 규격 — 버튼 66
         ) {
+            // 시안 캔버스의 어르신 줄은 S00~S04 다음이 E01(어르신 홈)이다. 「안심폰
+            // 시작하기」를 눌렀는데 「내 정보」가 열리면 무엇이 시작됐는지 보이지 않는다
             startActivity(
-                Intent(this, MeActivity::class.java)
+                Intent(this, SeniorHomeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
             finish()
