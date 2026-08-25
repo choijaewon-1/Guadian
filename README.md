@@ -1,3 +1,8 @@
+> [!NOTE] 
+> **Work in progress.**
+
+---
+
 # GuADian
 
 시니어의 안전한 디지털 일상을 지키는 광고 안심 서비스
@@ -9,9 +14,6 @@
 ![Claude](https://img.shields.io/badge/Claude-haiku%204.5-D08A70?logo=anthropic&logoColor=white&labelColor=24292F)
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20FCM-E3BD5A?logo=firebase&logoColor=white&labelColor=24292F)
 
----
-> [!NOTE] 
-> **Work in progress.**
 ---
 
 ## Table of Contents
