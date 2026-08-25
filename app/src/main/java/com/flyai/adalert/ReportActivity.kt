@@ -198,7 +198,7 @@ class ReportActivity : Activity() {
             })
             addView(TextView(this@ReportActivity).apply {
                 text = "보호 완료 ${doneN}건"
-                textSize = 30f
+                textSize = 26f      // 시안 1221:4 — 줄 높이 35 (30이면 52까지 부푼다)
                 letterSpacing = -0.015f
                 includeFontPadding = false
                 typeface = Look.bold(this@ReportActivity)
@@ -239,7 +239,7 @@ class ReportActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@ReportActivity).apply {
                 text = value
-                textSize = 21f
+                textSize = 18f      // 시안 1293:37 — 줄 높이 25
                 gravity = Gravity.CENTER
                 letterSpacing = -0.015f
                 includeFontPadding = false

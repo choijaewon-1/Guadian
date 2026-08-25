@@ -198,7 +198,7 @@ class EventDetailActivity : Activity() {
                         "HIGH" -> "위험"
                         "MEDIUM" -> "주의"
                         else -> "안전"
-                    }, ink, Look.ON_MINT, 24, 11.5f
+                    }, ink, Look.ON_MINT, 24, 11.5f, hPad = 15
                 ))
             })
             addView(TextView(this@EventDetailActivity).apply {
@@ -278,7 +278,9 @@ class EventDetailActivity : Activity() {
             addView(LinearLayout(this@EventDetailActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.MATCH_PARENT)
+                // 시안 1384:14 — 점이 x=44(카드 안쪽 20), 글이 68이다. 이 칸을 24로 두면
+                // 점이 가운데로 밀리고 글까지 21 안쪽으로 들어간다 (10G도 같았다)
+                layoutParams = LinearLayout.LayoutParams(dp(10), LinearLayout.LayoutParams.MATCH_PARENT)
                 addView(View(this@EventDetailActivity).apply {
                     background = Look.dot(if (last) Look.MINT else STEP_IDLE)
                     layoutParams = LinearLayout.LayoutParams(dp(DOT), dp(DOT))
@@ -293,7 +295,7 @@ class EventDetailActivity : Activity() {
 
             addView(LinearLayout(this@EventDetailActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), 0, 0, dp(if (last) 0 else 20))
+                setPadding(dp(14), 0, 0, dp(if (last) 0 else 20))   // 시안: 점 끝 54 → 글 68
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
@@ -402,8 +404,15 @@ class EventDetailActivity : Activity() {
         )
     }
 
-    /** 알약 하나 (시안 Chip/State — r6 · 안쪽 가로 10) */
-    private fun chip(text: String, ink: String, tint: String, height: Int, size: Float) =
+    /**
+     * 알약 하나 (시안 Chip/State — r6).
+     *
+     * 좌우 여백이 자리마다 다르다. 등급 알약은 52에 글자 22라 15고(1384:7),
+     * 왼쪽 「확인 필요」는 67에 글자 47이라 10이다.
+     */
+    private fun chip(
+        text: String, ink: String, tint: String, height: Int, size: Float, hPad: Int = 10,
+    ) =
         TextView(this).apply {
             this.text = text
             textSize = size
@@ -413,7 +422,7 @@ class EventDetailActivity : Activity() {
             typeface = Look.bold(this@EventDetailActivity)
             setTextColor(Look.color(ink))
             background = Look.pill(this@EventDetailActivity, tint, 6)
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(hPad), 0, dp(hPad), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(height)
             )
