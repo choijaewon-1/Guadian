@@ -10,8 +10,7 @@
 ![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20FCM-E3BD5A?logo=firebase&logoColor=white&labelColor=24292F)
 
 ---
-> [!NOTE]
-> **Work in progress.**
+> [!NOTE] > **Work in progress.**
 ---
 
 ## Table of Contents
