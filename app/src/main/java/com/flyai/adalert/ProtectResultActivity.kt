@@ -244,7 +244,9 @@ class ProtectResultActivity : Activity() {
         addView(LinearLayout(this@ProtectResultActivity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.MATCH_PARENT)
+            // 시안 1386:20 — 점이 x=44(카드 안쪽 20)에서 시작하고 글이 68이다.
+            // 이 칸을 24로 두면 점이 가운데로 밀려 글까지 21 안쪽으로 들어간다
+            layoutParams = LinearLayout.LayoutParams(dp(10), LinearLayout.LayoutParams.MATCH_PARENT)
             addView(View(this@ProtectResultActivity).apply {
                 background = Look.dot(if (last) Look.MINT else "#D7DBE2")
                 layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
@@ -259,7 +261,7 @@ class ProtectResultActivity : Activity() {
 
         addView(LinearLayout(this@ProtectResultActivity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), 0, 0, dp(if (last) 0 else 18))
+            setPadding(dp(14), 0, 0, dp(if (last) 0 else 18))   // 시안: 점 끝 54 → 글 68
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
