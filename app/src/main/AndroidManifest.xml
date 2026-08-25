@@ -61,6 +61,7 @@
         <activity android:name=".ShareActivity" android:exported="false" />
         <activity android:name=".InviteActivity" android:exported="false" />
         <activity android:name=".QrActivity" android:exported="false" />
+        <activity android:name=".SignedUpActivity" android:exported="false" />
         <activity android:name=".LinkedActivity" android:exported="false" />
         <!-- Phase 1 · 어르신 네 걸음 -->
         <activity android:name=".SeniorSetupActivity" android:exported="false" />

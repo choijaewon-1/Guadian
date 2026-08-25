@@ -62,6 +62,7 @@ class IntroActivity : Activity() {
                 "p03" -> NotifyActivity::class.java
                 "p04" -> ShareActivity::class.java
                 "p05" -> InviteActivity::class.java
+                "signedup" -> SignedUpActivity::class.java
                 "p06" -> LinkedActivity::class.java
                 "s01" -> SeniorSetupActivity::class.java
                 "s02" -> ConsentActivity::class.java

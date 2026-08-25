@@ -42,7 +42,7 @@ class ShareActivity : Activity() {
         ) {
             if (!agreed) {
                 findViewById<TextView>(R.id.text_sub).text = "위 내용을 확인했다고 표시해 주세요."
-            } else startActivity(Intent(this, InviteActivity::class.java))
+            } else startActivity(Intent(this, SignedUpActivity::class.java))
         }
         // 시안: 제목 165(2줄 → 229) → 부제 243 → 라벨 294
         (findViewById<TextView>(R.id.text_sub).layoutParams as LinearLayout.LayoutParams)
