@@ -40,12 +40,18 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:focusableInTouchMode="true"
         android:scrollbars="none">
 
+        <!--
+          여기에 descendantFocusability="blocksDescendants"가 걸려 있었다. 화면을 열자마자
+          아래 「이름」 칸이 포커스를 채가 키보드가 튀어나오는 것을 막으려던 것으로 보이는데,
+          그 값은 **자손 전부**의 포커스를 막는다 — 눌러도 커서가 가지 않아 이름을 적을 수
+          없었다. 첫 포커스는 위 ScrollView가 가져가게 두면 키보드도 뜨지 않고 칸도 살아 있다
+        -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:descendantFocusability="blocksDescendants"
             android:orientation="vertical"
             android:paddingStart="24dp"
             android:paddingEnd="24dp">
