@@ -64,7 +64,7 @@ GuADian의 기준은 광고 제거가 아니라 광고 인지 보조입니다. �
 | 광고 감지 | 광고 판별 | 광고 개입 | 보호 결과 전달 |
 | :-: | :-: | :-: | :-: |
 | 클릭 전 | 클릭 중 | 클릭 후 | 사용자-보호자 |
-| <img src="docs/images/before-click.jpg" width="180"> |  |  | <img src="docs/images/senior-home.png" width="180"> <img src="docs/images/guardian-home.png" width="180"> |
+| <img src="docs/images/ad-detect.png" width="180"> | <img src="docs/images/ad-judge.png" width="180"> | <img src="docs/images/ad-intervene.png" width="180"> | <img src="docs/images/protection-result.png" width="180"> |
 
 ---
 
@@ -294,3 +294,4 @@ python eval.py --server http://127.0.0.1:8000 --fresh --stream
 - <kbd>「Azure 배포 기준」</kbd> - [docs/deploy.md](docs/deploy.md)
 - <kbd>「발표 Q&A」</kbd> - [docs/presentation-qa.md](docs/presentation-qa.md)
 - <kbd>「협업 규칙」</kbd> - [docs/convention.md](docs/convention.md)
+
