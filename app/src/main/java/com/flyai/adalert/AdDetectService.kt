@@ -291,10 +291,6 @@ class AdDetectService : AccessibilityService() {
         const val TWO_TAP_HINT_GAP = 8
         const val TWO_TAP_HINT_TEXT = "한 번 더 누르면 열려요"
 
-        /** 시안 2-2 Toast/TwoTap — 첫 터치를 가로챘을 때 띄우는 안내 */
-        const val TWO_TAP_TITLE = "주의가 필요한 광고예요"
-        const val TWO_TAP_BODY = "한 번 더 누르면 광고로 이동해요"
-
         /** 시안 2-7 Toast/Returned — 「돌아가기」로 원래 화면에 다다른 뒤 */
         const val RETURN_TITLE = "원래 화면으로 돌아왔어요"
         const val RETURN_BODY = "위험한 이동을 막았어요"
@@ -1126,9 +1122,9 @@ class AdDetectService : AccessibilityService() {
         // **확인된 안전 광고(LOW)만 쉴드 없이 통과.**
         //
         // 전에는 주의(MEDIUM)도 여기 포함 — "첫 터치 때 가드가 이미 물어봤으니 들어와서
-        // 또 보여주면 같은 말 두 번"이라는 이유. 그 전제가 오류 — 가드의 말은
-        // "주의가 필요한 광고예요 · 한 번 더 누르세요"로 잠깐 떴다 사라지는 카드일 뿐,
-        // 무엇을 보고 위험하다 했는지도 나갈 길도 없음. 투터치를 끈 폰에서는 그 카드조차 없음.
+        // 또 보여주면 같은 말 두 번"이라는 이유. 그 전제가 오류 — 가드의 말은 배지 옆
+        // "한 번 더 누르면 열려요" 조각뿐, 무엇을 보고 위험하다 했는지도 나갈 길도 없음.
+        // 투터치를 끈 폰에서는 그 조각조차 없음.
         //
         // 결과: 처음 눌렀을 때는 "위험합니다"가 뜨는데, 판정이 캐시된 뒤 다시 누르면
         // 아무것도 안 뜨고 그냥 진입 — 두 번째가 더 위험한데 경고가 사라지는 셈.
@@ -2398,13 +2394,6 @@ class AdDetectService : AccessibilityService() {
         handler.removeCallbacks(expirePass)
         handler.postDelayed(expirePass, NOTICE_MS)
         setTwoTapHint(passIdx, true)
-        // 시안 2-2 — 첫 터치를 가로챈 순간의 안내. 배지 옆 조각만으로는 작아서
-        // 왜 안 열렸는지 모르고 지나가는 일이 있었다. 배지 조각은 그대로 두는데,
-        // 광고가 여럿일 때 **어느 광고가 열리는지**는 조각만 말할 수 있어서다.
-        showNotice(
-            "", TWO_TAP_TITLE, TWO_TAP_BODY, Look.WARN,
-            icon = R.drawable.ic_ov_tap, bottom = true
-        )
         // 가드를 곧바로 걷어 다음 터치가 광고로 들어가게 함
         dropGuard(v)
     }
@@ -2586,15 +2575,6 @@ class AdDetectService : AccessibilityService() {
         sub: String,
         dot: String,
         dark: Boolean = true,
-        /** 기호 대신 그림을 쓸 때 (피그마 Picto/Tap 등). 흰색으로 칠해 동그라미 가운데에 배치 */
-        icon: Int? = null,
-        /**
-         * 화면 아래에 띄울지. 기본은 가운데다.
-         *
-         * 투터치의 첫 터치 안내(2-2)만 아래다 — 가운데에 띄우면 바로 그 아래에
-         * **다음에 눌러야 할 광고**를 덮어버린다. 시안도 이 카드만 광고 아래에 둔다.
-         */
-        bottom: Boolean = false,
     ) {
         handler.removeCallbacks(hideNotice)
         val v = notice ?: buildNotice().also { made ->
@@ -2617,16 +2597,6 @@ class AdDetectService : AccessibilityService() {
                 })
             }.onSuccess { notice = made }
         }
-        // 자리 바꾸기 — 같은 뷰를 다시 쓰므로 지난번 자리가 남아 있을 수 있다
-        (v.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
-            val want = if (bottom) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
-            if (lp.gravity != want) {
-                lp.gravity = want
-                lp.y = if (bottom) dp(96) else 0
-                runCatching { windowManager.updateViewLayout(v, lp) }
-            }
-        }
-
         // 피그마 2-7 Toast/Returned: 바탕 rgba(13,18,32,.98) · 반경 14 · 여백 왼18 위16 오20 아래16 ·
         // 간격 14 · 동그라미 40 · 18 Bold 흰 제목 + 14 Regular 흰 70% 설명 (줄 간격 3)
         // 옅은 변형(dark=false)은 같은 뼈대에 카드색만 적용.
@@ -2642,10 +2612,6 @@ class AdDetectService : AccessibilityService() {
         val circle = v.getChildAt(0) as TextView
         circle.text = glyph
         circle.background = Look.dot(dot)
-        circle.foreground = icon?.let { res ->
-            getDrawable(res)?.mutate()?.apply { setTint(Color.WHITE) }
-        }
-        circle.foregroundGravity = Gravity.CENTER
         (circle.layoutParams as LinearLayout.LayoutParams).let {
             it.width = dp(40)
             it.height = it.width
