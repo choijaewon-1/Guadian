@@ -31,14 +31,29 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:layout_marginStart="52dp"
-            android:text="어르신께 도움 보내기" />
+            android:text="도움 보내기" />
     </FrameLayout>
 
-    <!-- 앱바 아래 23에서 섹션 라벨 시작 (시안 y=120) -->
+    <!-- 시안 1385:3 — 앱바 아래 한 줄 14.5 Regular #525C6E (y=104) -->
+    <TextView
+        android:id="@+id/text_lead"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginEnd="24dp"
+        android:includeFontPadding="false"
+        android:letterSpacing="-0.015"
+        android:lineHeight="21sp"
+        android:text="전화와 간단한 안내를 바로 보낼 수 있어요"
+        android:textColor="@color/ink_soft"
+        android:textSize="14.5sp" />
+
+    <!-- 안내 줄 아래 27에서 첫 구역 이름 (시안 y=152) -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="23dp"
+        android:layout_marginTop="27dp"
         android:layout_weight="1"
         android:scrollbars="none">
 

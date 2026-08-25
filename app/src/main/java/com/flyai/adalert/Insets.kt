@@ -20,26 +20,43 @@ import android.view.WindowInsets
  */
 object Insets {
 
+    /**
+     * 화면 맨 아래(주로 파란 CTA)와 화면 끝 사이 거리 — 피그마 v2 공통 **12dp**.
+     *
+     * 시안은 844 높이 안에서 CTA가 y=755·높이 56이라 아래가 33(≈12dp)이고, 그 안에
+     * 홈 인디케이터가 들어 있다. 안드로이드에서 같은 뜻은 "시스템 바를 **포함해** 12dp".
+     *
+     * 그래서 바닥만은 레이아웃의 paddingBottom을 인셋에 더하지 않고 **덮어쓴다.**
+     * 더하면 3버튼 폰에서 48+20=68dp가 되어 시안의 두 배로 벌어진다(실측).
+     * 인셋이 12dp보다 크면(3버튼 48dp) 그쪽을 쓴다 — 버튼을 내비 바 밑에 그릴 수는 없다.
+     */
+    private const val BOTTOM_DP = 12
+
     fun apply(a: Activity) {
         val content = a.findViewById<ViewGroup>(android.R.id.content)
         val v: View = content.getChildAt(0) ?: return
         val l = v.paddingLeft
         val t = v.paddingTop
         val r = v.paddingRight
-        val b = v.paddingBottom
         v.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val bars = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
                 )
-                view.setPadding(l + bars.left, t + bars.top, r + bars.right, b + bars.bottom)
+                view.setPadding(
+                    l + bars.left, t + bars.top, r + bars.right,
+                    maxOf(bars.bottom, Look.dp(view.context, BOTTOM_DP))
+                )
             } else {
                 @Suppress("DEPRECATION")
                 view.setPadding(
                     l + insets.systemWindowInsetLeft,
                     t + insets.systemWindowInsetTop,
                     r + insets.systemWindowInsetRight,
-                    b + insets.systemWindowInsetBottom
+                    maxOf(
+                        insets.systemWindowInsetBottom,
+                        Look.dp(view.context, BOTTOM_DP)
+                    )
                 )
             }
             insets

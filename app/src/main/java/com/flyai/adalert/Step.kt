@@ -17,8 +17,8 @@ import android.widget.TextView
  * 값은 피그마 「GuADian · FULL SERVICE FLOW v2」 그대로.
  *   보호자(P0x): 진행 바 5dp(#EEF1F5 / #1F63E0) + "n / m" 12.5 Bold #8E97A6 · 제목 24 Bold ·
  *               카드 #F5F7FA r16 · 줄 16.5 Bold + 13.5 Regular · 구분선 1px #E6E9EE · 버튼 56 r12
- *   어르신(S0x): 진행 바 없음 · 제목 26 Bold · 부제 17 · 카드 r18 · 줄 18 Bold + 15 Regular ·
- *               버튼 66 r14 19 Bold · 버튼 아래 안내 14.5 #8E97A6 가운데
+ *   어르신(S0x): 제목 26 Bold/34 · 부제 16/23 · 카드 r18 · 줄 18 Bold + 15 Regular ·
+ *               버튼 66 r14 19 Bold. 진행 바는 S00~S03에 있고 S04에만 없다
  *
  * 같은 모양을 화면마다 다시 적으면 간격이 조금씩 어긋남 → 시안과의 차이로 잔존.
  * 줄·스위치·구분선은 여기서 한 번만 생성.
@@ -29,8 +29,6 @@ object Step {
     private const val TRACK = "#EEF1F5"
     /** 꺼진 스위치의 트랙 (피그마 P03 '소리로 함께 알리기') */
     private const val TOGGLE_OFF = "#D7DBE2"
-    /** 버튼 아래 안내 글자 (피그마 S02·S03) */
-    private const val CAPTION_INK = "#8E97A6"
 
     /** 앱바·진행 바·제목·부제·안내·버튼 일괄 채우기 */
     fun bind(
@@ -43,6 +41,7 @@ object Step {
         noticeTint: String = Look.SETUP_NOTICE,
         button: String,
         eyebrow: String? = null,
+        topGap: Int? = null,
         onNext: () -> Unit,
     ) {
         a.findViewById<ImageView>(R.id.btn_back).setOnClickListener { a.finish() }
@@ -64,6 +63,11 @@ object Step {
             a.findViewById<View>(R.id.row_eyebrow).visibility = View.VISIBLE
             a.findViewById<TextView>(R.id.text_eyebrow).text = eyebrow
         }
+        // 진행 바 아래 첫 글까지의 거리는 화면마다 다르다 (시안: 라벨 있으면 6, 없으면 16~25).
+        // progress()가 이미 padding을 만졌을 수 있어 여기서 마지막으로 덮는다
+        val gap = topGap ?: if (eyebrow != null) 6 else null
+        if (gap != null) a.findViewById<View>(R.id.content)
+            .setPadding(dp(a, 24), dp(a, gap), dp(a, 24), 0)
         a.findViewById<Button>(R.id.btn_next).apply {
             text = button
             setOnClickListener { onNext() }
@@ -85,6 +89,8 @@ object Step {
         }
         val done = m.groupValues[1].toInt()
         val all = m.groupValues[2].toInt().coerceAtLeast(1)
+        // "보호자 1/4"의 앞말은 그대로 살린다 — 시안의 라벨이 "보호자 1 / 4"라서
+        val prefix = step.substring(0, m.range.first).trim()
         block.visibility = View.VISIBLE
         a.findViewById<View>(R.id.progress_track).background = Look.pill(a, TRACK, 3)
         a.findViewById<View>(R.id.progress_fill).apply {
@@ -94,48 +100,41 @@ object Step {
         a.findViewById<View>(R.id.progress_rest).apply {
             (layoutParams as LinearLayout.LayoutParams).weight = (all - done).coerceAtLeast(0).toFloat()
         }
-        a.findViewById<TextView>(R.id.text_step).text = "$done / $all"
+        a.findViewById<TextView>(R.id.text_step).text =
+            if (prefix.isEmpty()) "$done / $all" else "$prefix $done / $all"
         block.requestLayout()
     }
 
     /**
-     * 어르신 화면 규격으로 확대 (피그마 S01~S04) — 제목 26/134%, 부제 17, 버튼 66·r14·19 Bold.
-     * 진행 바 없음, 안내문은 카드가 아닌 **버튼 아래 가운데 한 줄**(14.5 #8E97A6).
+     * 어르신 화면 규격으로 확대 (피그마 v2 · S00~S04).
+     *
+     * 라벨 15 · 제목 26/34 · 부제 16/23 · 버튼 66·r14·19 Bold.
+     * 진행 바는 건드리지 않는다 — S00~S03에는 있고 [bind]가 이미 그렸다.
+     * 위 여백도 건드리지 않는다 — 화면마다 달라 [bind]의 topGap이 정한다.
      */
     fun senior(a: Activity) {
-        a.findViewById<View>(R.id.progress).visibility = View.GONE
-        a.findViewById<View>(R.id.content).setPadding(dp(a, 24), dp(a, 23), dp(a, 24), 0)
+        a.findViewById<TextView>(R.id.text_eyebrow).textSize = 15f
         a.findViewById<TextView>(R.id.text_heading).apply {
             textSize = 26f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(a, 35f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(a, 34f)
         }
         a.findViewById<TextView>(R.id.text_sub).apply {
-            textSize = 17f
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(a, 25.5f)
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 18)
+            textSize = 16f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(a, 23f)
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 12)
         }
         a.findViewById<View>(R.id.body).apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 28)
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 22)
         }
-        val button = a.findViewById<Button>(R.id.btn_next).apply {
+        // 안내 카드는 v2에서도 버튼 위 카드 그대로다(시안 S01 1200:99) —
+        // 안쪽 여백만 18로 넓힌다
+        a.findViewById<TextView>(R.id.text_notice)
+            .setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 18))
+        a.findViewById<Button>(R.id.btn_next).apply {
             layoutParams.height = dp(a, 66)
             background = a.getDrawable(R.drawable.btn_mint_senior)
             textSize = 19f
             requestLayout()
-        }
-        // 안내문을 버튼 아래로 이동. 새 뷰 생성 없이 같은 뷰 이동 →
-        // 나중에 findViewById(R.id.text_notice)로 글을 바꾸는 화면(S01)도 그대로 동작
-        val notice = a.findViewById<TextView>(R.id.text_notice)
-        val root = notice.parent as LinearLayout
-        root.removeView(notice)
-        root.addView(notice, root.indexOfChild(button) + 1)
-        notice.apply {
-            background = null
-            gravity = Gravity.CENTER_HORIZONTAL
-            textSize = 14.5f
-            setTextColor(Look.color(CAPTION_INK))
-            setPadding(0, 0, 0, 0)
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 16)
         }
     }
 
@@ -143,7 +142,7 @@ object Step {
     fun card(a: Activity, senior: Boolean = false) = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         background = Look.box(a, Look.CARD, null, if (senior) 18 else 16)
-        val v = dp(a, if (senior) 8 else 6)
+        val v = dp(a, if (senior) 11 else 6)
         setPadding(dp(a, 20), v, dp(a, 20), v)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -152,14 +151,20 @@ object Step {
     }
 
     /** 카드 위의 작은 구역 이름 (피그마 '알림' · '접근성' · '연결 상태 확인': 14 Bold #525C6E) */
-    fun label(a: Activity, text: String, ink: String = Look.INK_SOFT, icon: Int = 0) =
+    fun label(
+        a: Activity,
+        text: String,
+        ink: String = Look.INK_SOFT,
+        icon: Int = 0,
+        size: Float = 14f,
+    ) =
         LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(a, 6) }
+            ).apply { bottomMargin = dp(a, 10) }   // 시안 P03·P04·P05: 라벨 아래 카드까지 10
             if (icon != 0) addView(ImageView(a).apply {
                 setImageResource(icon)
                 layoutParams = LinearLayout.LayoutParams(dp(a, 18), dp(a, 18))
@@ -167,7 +172,7 @@ object Step {
             })
             addView(TextView(a).apply {
                 this.text = text
-                textSize = 14f
+                textSize = size
                 letterSpacing = -0.015f
                 includeFontPadding = false
                 typeface = Look.bold(a)
@@ -210,10 +215,13 @@ object Step {
         right: View? = null,
         dot: Boolean = true,
         senior: Boolean = false,
+        dotSize: Int = 0,
+        dotGap: Int = 0,
+        glyphSize: Float = 0f,
     ) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val v = dp(a, if (senior) 16 else 13)
+        val v = dp(a, if (senior) 13 else 13)
         setPadding(0, v, 0, v)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -221,8 +229,8 @@ object Step {
         )
 
         if (dot) {
-            val size = dp(a, if (senior) 28 else 20)
-            val gap = dp(a, if (senior) 16 else 12)
+            val size = dp(a, if (dotSize > 0) dotSize else if (senior) 28 else 20)
+            val gap = dp(a, if (dotGap > 0) dotGap else if (senior) 16 else 12)
             addView(
                 if (icon != 0) ImageView(a).apply {
                     setImageResource(icon)
@@ -232,7 +240,8 @@ object Step {
                     layoutParams = LinearLayout.LayoutParams(size, size).apply { rightMargin = gap }
                     addView(TextView(a).apply {
                         text = glyph
-                        textSize = if (senior) 15f else 12f
+                        textSize =
+                            if (glyphSize > 0f) glyphSize else if (senior) 15f else 12f
                         gravity = Gravity.CENTER
                         includeFontPadding = false
                         typeface = Look.bold(a)
@@ -268,14 +277,19 @@ object Step {
             })
         })
 
-        if (right != null) addView(right.apply {
-            (layoutParams as? LinearLayout.LayoutParams)?.leftMargin = dp(a, 12)
-        })
+        // 오른쪽 붙임(칩·스위치)은 아직 layoutParams가 없을 수 있다 —
+        // 그대로 addView하면 왼쪽 여백이 사라진다. 없으면 여기서 만들어 준다
+        if (right != null) addView(right, (right.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )).apply { leftMargin = dp(a, 12) })
     }
 
     /**
-     * 아이콘 + 글 한 줄 (피그마 P04·S02 카드 안의 목록: 아이콘 20 · 14.5 Regular, 줄 사이 30).
-     * 아이콘 크기가 달라도 글 시작점 동일 — 피그마에서 글은 늘 카드 안쪽 32에서 시작.
+     * 아이콘 + 글 한 줄 (피그마 P04 카드 안의 목록: 아이콘 20 · 14.5 Regular, 줄 사이 32).
+     * 아이콘 크기가 달라도 글 시작점은 카드 안쪽 [textStart]로 고정 —
+     * P04는 32, 어르신 화면(S02)은 40이다.
      */
     fun line(
         a: Activity,
@@ -284,6 +298,8 @@ object Step {
         ink: String = Look.INK,
         iconSize: Int = 20,
         textSize: Float = 14.5f,
+        bold: Boolean = false,
+        textStart: Int = 32,
     ) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -295,7 +311,7 @@ object Step {
         addView(ImageView(a).apply {
             setImageResource(icon)
             layoutParams = LinearLayout.LayoutParams(dp(a, iconSize), dp(a, iconSize))
-                .apply { rightMargin = dp(a, 32 - iconSize) }
+                .apply { rightMargin = dp(a, textStart - iconSize) }
         })
         addView(TextView(a).apply {
             this.text = text
@@ -303,6 +319,7 @@ object Step {
             letterSpacing = -0.015f
             includeFontPadding = false
             setLineSpacing(dp(a, 3).toFloat(), 1f)
+            if (bold) typeface = Look.bold(a)
             setTextColor(Look.color(ink))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })

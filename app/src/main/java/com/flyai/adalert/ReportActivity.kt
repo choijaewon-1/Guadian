@@ -3,6 +3,9 @@ package com.flyai.adalert
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -36,10 +39,19 @@ class ReportActivity : Activity() {
 
     private val md = SimpleDateFormat("M월 d일", Locale.KOREA)
 
-    private companion object {
+    companion object {
+        /**
+         * 몇 주 전을 볼지. 0이 이번 주 — [ReportListActivity]가 줄마다 넘긴다.
+         * 없으면 이번 주다(홈의 「이번 주 안심 요약」에서 곳바로 오는 경우).
+         */
+        const val EXTRA_WEEK = "week"
+
         /** 주황 연한 바탕(#FFF1E0) 위의 글자 — 시안 11G-2 값 */
-        const val WARN_CARD_INK = "#8A4A00"
+        private const val WARN_CARD_INK = "#8A4A00"
     }
+
+    /** 보고 있는 주 (0 = 이번 주) */
+    private var weeksAgo = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,67 +70,41 @@ class ReportActivity : Activity() {
             startActivity(Intent(this, EventListActivity::class.java))
         }
 
-        val from = ReportStats.weekStart(0)
+        weeksAgo = intent.getIntExtra(EXTRA_WEEK, 0).coerceAtLeast(0)
+        val from = ReportStats.weekStart(weeksAgo)
+        val to = java.util.Calendar.getInstance().apply {
+            time = from; add(java.util.Calendar.DAY_OF_YEAR, 6)
+        }.time
         findViewById<TextView>(R.id.text_sub).text =
-            "${md.format(from)} ~ ${md.format(Date())}"
+            "${md.format(from)} ~ ${md.format(if (weeksAgo == 0) Date() else to)}"
 
-        Family.loadEvents { all -> runOnUiThread { render(all, from) } }
+        Family.loadEvents { all -> runOnUiThread { render(all) } }
     }
 
-    private fun render(all: List<Family.Event>, from: Date) {
+    private fun render(all: List<Family.Event>) {
         val body = findViewById<LinearLayout>(R.id.body)
         body.removeAllViews()
 
-        val week = ReportStats.week(all, 0)
-        val prev = ReportStats.week(all, 1)
+        val week = ReportStats.week(all, weeksAgo)
 
         // 차단 = 진행이 실제로 멈춘 것 ([Family.Event.stopped] — 옛 기록 보정 포함)
         val blocked = week.count { it.stopped }
         val checked = week.count { !it.stopped }
         val todo = week.count { !it.done }
         val doneN = week.count { it.done }
-        val high = week.count { it.risk == "HIGH" }
-        val mid = week.count { it.risk == "MEDIUM" }
 
-        // ── 머리글 (시안 11G-1: 22 Bold 두 줄 + 15 설명 + 기간 · 이름) ─────────
-        headline(blocked, week.size, high > 0)
+        // ── 머리글 (시안 11G-1: 기간·이름 → 24 Bold 두 줄 → 15 설명) ──────────
+        headline(week.size, todo)
         week.firstOrNull { it.who.isNotBlank() }?.who?.let { who ->
             // 시안 "8월 3주차 · 김순자님" — 기간은 이미 표기됨, 이름만 뒤에 추가
             findViewById<TextView>(R.id.text_sub).append(" · ${who}님")
         }
 
-        // ── 안전 상태 카드 ───────────────────────────────────────────────────
-        body.addView(safety(week.size, prev.size, high > 0))
+        // ── 이번 주 안전 상태 카드 ───────────────────────────────────────────────────
+        body.addView(weekResult(doneN, todo))
 
-        // ── 세 칸 지표 ───────────────────────────────────────────────────────
-        body.addView(metrics(blocked, checked, todo))
-
-        // ── 보호 완료 · 확인 필요 (시안 y=476 · 13 #8E97A6) ──────────────────
-        body.addView(TextView(this).apply {
-            text = "보호 완료 ${doneN}건 · 확인 필요 ${todo}건"
-            textSize = 13f
-            letterSpacing = -0.015f
-            setLineSpacing(0f, 1.4f)
-            includeFontPadding = false
-            setTextColor(Look.color(Look.INK_MUTED))
-            layoutParams = wide().apply { bottomMargin = dp(16) }
-        })
-
-        // ── 위험도별 발생 현황 (시안 11G-1: 아이콘 · 이름 · 오른쪽 처리 방식 — 네 줄) ──
-        body.addView(ReportUi.sectionTitle(this, "위험도별 발생 현황"))
-        body.addView(Row.card(this, bottomGap = 0).apply {
-            addView(gradeRow(R.drawable.ic_rpt_ban, "고위험 · ${high}건", "자동 차단", Look.DANGER))
-            addView(Row.divider(this@ReportActivity))
-            addView(gradeRow(R.drawable.ic_rpt_alert, "중위험 · ${mid}건", "이동 전 확인", Look.WARN))
-            addView(Row.divider(this@ReportActivity))
-            addView(gradeRow(R.drawable.ic_rpt_alert, "확인 필요 · ${todo}건", "복귀 권고", Look.WARN))
-            addView(Row.divider(this@ReportActivity))
-            addView(gradeRow(R.drawable.ic_rpt_eye, "광고 표시", "안전한 광고는 기록하지 않아요", Look.UNKNOWN))
-        })
-        // 시안 11G-1의 맨 아래 한 줄 — 여기서부터 11G-2
-        body.addView(Row.note(this, "아래로 내리면 서비스가 도운 결과를 볼 수 있어요").apply {
-            setPadding(0, dp(14), 0, dp(22))
-        })
+        // ── 두 칸 지표 ───────────────────────────────────────────────────────
+        body.addView(metrics(blocked, checked))
 
         // ── 요일별 발생 추이 (시안 11G-2) ────────────────────────────────────
         val counts = ReportStats.byDay(week)
@@ -133,20 +119,14 @@ class ReportActivity : Activity() {
             addView(ReportUi.bars(this@ReportActivity, counts, ReportStats.DAYS, barW = 26, maxH = 84))
         })
 
-        // ── 서비스가 도운 결과 (시안 11G-2: 글 14.5 · 오른쪽 건수 15.5 Bold) ──
-        // 세 줄의 숫자 = 위 세 칸 지표와 동일 — 시안도 2·3·0으로 동일
-        body.addView(ReportUi.sectionTitle(this, "서비스가 도운 결과"))
+        // ── 서비스가 도운 결과 (시안 11G-2 1051:63 — 아이콘 20 + 15.5 Bold 세 줄) ──
+        body.addView(ReportUi.sectionTitle(this, "서비스가 도운 결과", bottom = 10))
         body.addView(Row.card(this).apply {
-            addView(resultRow("위험한 설치·이동이 진행되지 않았어요", "${blocked}건", Look.DANGER))
+            addView(didRow(R.drawable.ic_rpt_ban, "차단 · ${blocked}건"))
             addView(Row.divider(this@ReportActivity))
-            addView(resultRow("원래 화면으로 돌아왔어요", "${checked}건", Look.WARN))
+            addView(didRow(R.drawable.ic_rpt_alert, "주의 · ${checked}건"))
             addView(Row.divider(this@ReportActivity))
-            addView(
-                resultRow(
-                    "보호자가 직접 확인한 상황", "${doneN}건",
-                    if (doneN == 0) Look.INK_MUTED else Look.UNKNOWN
-                )
-            )
+            addView(didRow(R.drawable.ic_rpt_eye, "확인 필요 · ${todo}건"))
         })
 
         // ── 반복 위험 출처 ───────────────────────────────────────────────────
@@ -162,38 +142,49 @@ class ReportActivity : Activity() {
 
     // ── 조각들 ────────────────────────────────────────────────────────────────
 
-    /** 머리글 두 줄 — 아래 "안전 상태"(안전/경고/심각)와 동일한 메시지 필수 */
-    private fun headline(blocked: Int, total: Int, severe: Boolean) {
+    /**
+     * 머리글 두 줄 (시안 1051:24 — 24 Bold/32, 두 번째 줄 앞부분만 #1F63E0).
+     * 아래 파란 카드와 같은 사실을 말해야 한다 — 여기서 「모두 안전하게」라고 적었으면
+     * 카드의 「확인 필요」도 0이어야 한다.
+     */
+    private fun headline(total: Int, todo: Int) {
+        val (plain, tinted, tail) = when {
+            total == 0 -> Triple("이번 주는\n", "위험한 일이 없었어요", "")
+            todo == 0 -> Triple("위험한 일 ${total}건이 있었고,\n", "모두 안전하게", " 처리했어요")
+            else -> Triple("위험한 일 ${total}건 가운데\n", "${todo}건은 확인이", " 필요해요")
+        }
         findViewById<TextView>(R.id.text_headline).apply {
-            text = when {
-                total == 0 -> "이번 주도 안전하게\n지켜드렸어요"
-                severe -> "이번 주에 위험한 일이\n있었어요"
-                else -> "이번 주에 주의할 일이\n있었어요"
-            }
+            val s = SpannableString(plain + tinted + tail)
+            s.setSpan(
+                ForegroundColorSpan(Look.color(if (todo == 0) Look.MINT else Look.DANGER)),
+                plain.length, plain.length + tinted.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            text = s
             visibility = View.VISIBLE
         }
         findViewById<TextView>(R.id.text_desc).apply {
-            // spec.md 5 · 오늘의 보호 결과 요약 — "고위험 행동 2건을 막았고 실제 피해는 없었어요"
             text = when {
                 total == 0 -> "광고는 보였지만 위험하다고 판정된 것은 없었어요"
-                blocked > 0 -> "고위험 행동 ${blocked}건을 막았고 실제 피해는 없었어요"
-                else -> "위험한 곳으로 ${total}건 이동했어요. 아래에서 확인해 주세요"
+                todo == 0 -> "지금 추가로 확인할 일은 없어요"
+                else -> "아래에서 확인해 주세요"
             }
             visibility = View.VISIBLE
         }
     }
 
     /**
-     * 안전 상태 카드 (시안 11G-1: r18 · 안쪽 22/20 · 흰 글자 · 오른쪽 위 방패).
-     * 시안의 '92점' 자리에 spec.md 5의 3단계(안전/경고/심각)를 40 Bold로 표기.
-     * 카드 색은 단계 기준 — 안전 파랑(#1F63E0) · 경고 주황 · 심각 빨강.
+     * 이번 주 안전 상태 (시안 Card/WeekResult 1221:2 — #1F63E0 r18 · 132 · 안쪽 22/20).
+     * 라벨 14 Bold → 큰 글 30 Bold → 한 줄 15(흰색 90%) · 오른쪽 위 방패 36.
+     *
+     * v1은 이 자리에 「안전/경고/심각」 세 단계를 40 Bold로 적고 카드 색까지 바꿨지만,
+     * v2는 색을 바꾸지 않고 **건수 둘**을 말한다 — 막은 것과 남은 것. 단계 이름보다
+     * 숫자가 보호자에게 할 일을 더 정확히 알려 준다.
      */
-    private fun safety(now: Int, prev: Int, severe: Boolean) = FrameLayout(this).apply {
-        val level = when { now == 0 -> "안전"; severe -> "심각"; else -> "경고" }
-        val fill = when (level) { "안전" -> Look.MINT; "심각" -> Look.DANGER; else -> Look.WARN }
-        background = Look.box(this@ReportActivity, fill, null, 18)
+    private fun weekResult(doneN: Int, todo: Int) = FrameLayout(this).apply {
+        background = Look.box(this@ReportActivity, Look.MINT, null, 18)
         setPadding(dp(22), dp(20), dp(22), dp(20))
-        layoutParams = wide().apply { bottomMargin = dp(12) }
+        layoutParams = wide().apply { bottomMargin = dp(19) }
 
         addView(LinearLayout(this@ReportActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -206,59 +197,51 @@ class ReportActivity : Activity() {
                 setTextColor(Look.color(Look.ON_MINT))
             })
             addView(TextView(this@ReportActivity).apply {
-                text = level
-                textSize = 40f
+                text = "보호 완료 ${doneN}건"
+                textSize = 30f
                 letterSpacing = -0.015f
-                setLineSpacing(0f, 1.1f)
                 includeFontPadding = false
                 typeface = Look.bold(this@ReportActivity)
                 setTextColor(Look.color(Look.ON_MINT))
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, dp(8), 0, 0)
             })
             addView(TextView(this@ReportActivity).apply {
-                // 시안 "안전 · 지난주보다 좋아졌어요" — 단계는 위에 크게 있으니 견준 말만
-                text = when {
-                    now == 0 && prev > 0 -> "지난주보다 좋아졌어요"
-                    now == 0 -> "위험 기록이 없어요"
-                    now > prev -> "지난주보다 늘었어요"
-                    now < prev -> "지난주보다 줄었어요"
-                    severe -> "위험한 일이 있었어요"
-                    else -> "주의할 일이 있었어요"
-                }
+                text = "확인 필요 ${todo}건"
                 textSize = 15f
                 letterSpacing = -0.015f
-                setLineSpacing(0f, 1.45f)
                 includeFontPadding = false
-                setTextColor(Look.color(Look.ON_MINT))
-                setPadding(0, dp(6), 0, 0)
+                setTextColor(0xE6FFFFFF.toInt())   // 흰색 90%
+                setPadding(0, dp(8), 0, 0)
             })
         })
         addView(ImageView(this@ReportActivity).apply {
             setImageResource(R.drawable.ic_rpt_shield_check)
-            layoutParams = FrameLayout.LayoutParams(dp(24), dp(28), Gravity.END or Gravity.TOP)
-                .apply { topMargin = dp(5); rightMargin = dp(11) }
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END or Gravity.TOP)
+                .apply { topMargin = dp(6) }
         })
     }
 
     /**
-     * 세 칸 지표 (시안 11G-1: 회색 카드 r16 · 높이 88 · 칸 사이 1px 선 44 높이).
-     * 숫자 21 Bold(빨강·주황·파랑) · 이름 12.5 #525C6E.
+     * 두 칸 지표 (시안 1051:33 — 회색 카드 r16 · 88 · 가운데 1px 선 44).
+     * 숫자 21 Bold(차단 빨강 · 주의 주황) · 이름 12.5 #525C6E, 둘 다 가운데 정렬.
+     * 세 번째 칸(확인 필요)은 위의 파란 카드가 이미 말하므로 v2에서 빠졌다.
      */
-    private fun metrics(blocked: Int, checked: Int, todo: Int) = LinearLayout(this).apply {
+    private fun metrics(blocked: Int, checked: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = Look.box(this@ReportActivity, Look.CARD, null, 16)
-        setPadding(dp(22), dp(20), dp(22), dp(16))
-        layoutParams = wide().apply { bottomMargin = dp(12) }
+        setPadding(0, dp(19), 0, dp(17))
+        layoutParams = wide().apply { bottomMargin = dp(30) }
 
         fun cell(value: String, label: String, tint: String) = LinearLayout(this@ReportActivity).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@ReportActivity).apply {
                 text = value
                 textSize = 21f
+                gravity = Gravity.CENTER
                 letterSpacing = -0.015f
-                setLineSpacing(0f, 1.2f)
                 includeFontPadding = false
                 typeface = Look.bold(this@ReportActivity)
                 setTextColor(Look.color(tint))
@@ -266,88 +249,47 @@ class ReportActivity : Activity() {
             addView(TextView(this@ReportActivity).apply {
                 text = label
                 textSize = 12.5f
+                gravity = Gravity.CENTER
                 letterSpacing = -0.015f
-                setLineSpacing(0f, 1.4f)
                 includeFontPadding = false
                 setTextColor(Look.color(Look.INK_SOFT))
                 setPadding(0, dp(7), 0, 0)
             })
         }
-        fun rule() = View(this@ReportActivity).apply {
+
+        addView(cell("${blocked}건", "차단", Look.DANGER))
+        addView(View(this@ReportActivity).apply {
             setBackgroundColor(Look.color(Look.LINE))
             layoutParams = LinearLayout.LayoutParams(dp(1), dp(44))
-                .apply { rightMargin = dp(12) }
-        }
-
-        addView(cell("${blocked}건", "고위험 차단", Look.DANGER))
-        addView(rule())
-        addView(cell("${checked}건", "이동 전 확인", Look.WARN))
-        addView(rule())
-        // 확인할 것 없음: 시안처럼 파랑 / 남아 있음: 눈에 띄게 빨강
-        addView(cell("${todo}건", "확인 필요", if (todo == 0) Look.MINT else Look.DANGER))
+        })
+        addView(cell("${checked}건", "주의", Look.WARN))
     }
 
-    /** '위험도별 발생 현황'의 한 줄: 아이콘 20 · 이름 15.5 Bold · 오른쪽 처리 방식 13 Bold(색) */
-    private fun gradeRow(icon: Int, name: String, how: String, tint: String) =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(16), dp(20), dp(16))
-            layoutParams = wide()
-            addView(ImageView(this@ReportActivity).apply {
-                setImageResource(icon)
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-                    .apply { rightMargin = dp(14) }
-            })
-            addView(TextView(this@ReportActivity).apply {
-                text = name
-                textSize = 15.5f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@ReportActivity)
-                setTextColor(Look.color(Look.INK))
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
-            })
-            addView(TextView(this@ReportActivity).apply {
-                text = how
-                textSize = 13f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@ReportActivity)
-                setTextColor(Look.color(tint))
-                setPadding(dp(8), 0, 0, 0)
-            })
-        }
-
-    /** '서비스가 도운 결과'의 한 줄: 글 14.5 Regular · 오른쪽 건수 15.5 Bold(색) — 높이 44 */
-    private fun resultRow(text: String, value: String, tint: String) =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
-            layoutParams = wide()
-            addView(TextView(this@ReportActivity).apply {
-                this.text = text
-                textSize = 14.5f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                setTextColor(Look.color(Look.INK))
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
-            })
-            addView(TextView(this@ReportActivity).apply {
-                this.text = value
-                textSize = 15.5f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@ReportActivity)
-                setTextColor(Look.color(tint))
-                setPadding(dp(8), 0, 0, 0)
-            })
-        }
+    /**
+     * 「서비스가 도운 결과」 한 줄 (시안 11G-2 — 아이콘 20 + 15.5 Bold, 줄 높이 52).
+     * 시안에는 오른쪽에 붙는 값이 없다. 건수를 글에 함께 적어 한 줄로 읽히게 했다.
+     */
+    private fun didRow(icon: Int, text: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(20), 0, dp(20), 0)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+        )
+        addView(ImageView(this@ReportActivity).apply {
+            setImageResource(icon)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                .apply { rightMargin = dp(14) }
+        })
+        addView(TextView(this@ReportActivity).apply {
+            this.text = text
+            textSize = 15.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            typeface = Look.bold(this@ReportActivity)
+            setTextColor(Look.color(Look.INK))
+        })
+    }
 
     /**
      * 같은 곳 두 번 이상 → 이번 주에도 안내 (시안 11G-2 '반복해서 위험이 발생한 출처'):

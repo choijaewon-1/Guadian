@@ -24,8 +24,8 @@ import android.widget.TextView
 class SeniorSummaryActivity : Activity() {
 
     companion object {
-        /** 어르신 탭바 — 홈·안심 요약·내 정보. 세 화면 공통 목록 — 자리 흔들림 방지 */
-        val TABS = listOf("홈", "안심 요약", "내 정보")
+        /** 어르신 탭바 (피그마 v2 H1·E01) — 홈·보호기록·내 정보 */
+        val TABS = listOf("홈", "보호기록", "내 정보")
 
         /** 탭 클릭 시 이동 대상. [here]: 현재 화면의 자리 */
         fun tabs(a: Activity, here: Int) = Home.tabs(a, here, TABS) { i ->
@@ -89,22 +89,42 @@ class SeniorSummaryActivity : Activity() {
         val ads = SeniorStats.adsThisWeek(this)
         val quiet = week.total == 0
 
+        // 시안 1051:213 맨 위 알약 — 이번 주를 한 줄로 요약한다
         body.addView(TextView(this).apply {
-            text = if (quiet) "이번 주는 조용했어요" else "이번 주에 확인한 일이\n있었어요"
+            text = if (quiet) "확인한 일 없음 · 모두 안전"
+            else "확인한 일 ${week.total}건 · 모두 안전"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            typeface = Look.bold(this@SeniorSummaryActivity)
+            setTextColor(Look.color(Look.MINT))
+            background = Look.pill(this@SeniorSummaryActivity, Look.MINT_TINT, 6)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        })
+
+        body.addView(TextView(this).apply {
+            text = if (quiet) "이번 주는 조용했어요"
+            else "의심스러운 이동 ${week.total}건을 확인했어요"
             textSize = 26f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.34f)
+            setLineSpacing(dp(8).toFloat(), 1f)
             typeface = Look.bold(this@SeniorSummaryActivity)
             setTextColor(Look.color(Look.INK))
-            setPadding(0, dp(18), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         })
         body.addView(TextView(this).apply {
-            text = if (quiet) "위험한 일이 하나도 없었어요." else "모두 안전하게 지나갔어요."
-            textSize = 17f
+            text = if (quiet) "위험한 일이 하나도 없었어요"
+            else "모두 원래 화면으로 안전하게 돌아왔어요"
+            textSize = 16f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.5f)
+            setLineSpacing(dp(6).toFloat(), 1f)
             setTextColor(Look.color(Look.INK_SOFT))
             setPadding(0, dp(12), 0, dp(28))
         })
@@ -118,27 +138,36 @@ class SeniorSummaryActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(24) }
             addView(row(
-                "위험한 곳으로 갈 뻔한 일",
-                if (week.redirected == 0) "한 번도 없었어요" else "${week.redirected}번을 모두 되돌렸어요"
+                if (week.apk == 0) "위험한 설치가 없었어요" else "위험한 설치 ${week.apk}건을 막았어요",
+                "설치된 위험 앱은 없어요"
             ))
             addView(row(
-                "위험한 설치",
-                if (week.apk == 0) "한 건도 없었어요" else "${week.apk}건을 막았어요",
+                if (week.redirected == 0) "위험한 곳으로 갈 뻔한 일 없음"
+                else "위험한 곳으로 갈 뻔한 일 ${week.redirected}번",
+                if (week.redirected == 0) "이번 주에는 한 번도 없었어요"
+                else "모두 원래 화면으로 안전하게 돌아왔어요",
                 top = 20
             ))
             addView(row(
-                "광고 표시",
-                if (ads == 0) "한 번도 없었어요" else "${ads}번 알려드렸어요",
+                "보호자 확인이 필요한 일이 없어요",
+                if (ads == 0) "지금 바로 해야 할 일은 없어요"
+                else "광고는 ${ads}번 알려드렸어요",
                 top = 20
             ))
         })
 
-        body.addView(TextView(this).apply {
-            text = "자세한 숫자와 기록은\n자녀분이 확인하고 있어요."
+        body.addView(guardianNote())
+        body.addView(Look.seniorButton(this, "확인 완료") { done() })
+    }
+
+    /** 시안 1051:213 — 회색 카드 한 장. 보호자 이름을 알면 이름으로 적는다 */
+    private fun guardianNote(): TextView {
+        val note = TextView(this).apply {
+            text = "자세한 숫자와 기록은\n가족이 확인하고 있어요."
             textSize = 16f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.5f)
+            setLineSpacing(dp(6).toFloat(), 1f)
             setTextColor(Look.color(Look.INK_SOFT))
             background = Look.pill(this@SeniorSummaryActivity, Look.CARD, 18)
             setPadding(dp(20), dp(20), dp(20), dp(20))
@@ -146,9 +175,14 @@ class SeniorSummaryActivity : Activity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(36) }
-        })
-
-        body.addView(Look.seniorButton(this, "확인 완료") { done() })
+        }
+        Family.profiles { all ->
+            val name = all.firstOrNull { !it.isSenior }?.name
+            if (name != null) runOnUiThread {
+                note.text = "자세한 숫자와 기록은\n${name}님이 확인하고 있어요."
+            }
+        }
+        return note
     }
 
     /** 파란 카드의 한 줄 — 체크 28 · 제목 17 Bold · 설명 15.5 Regular */

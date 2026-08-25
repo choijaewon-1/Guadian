@@ -103,7 +103,7 @@
                 android:paddingTop="16dp"
                 android:paddingEnd="24dp">
 
-                <!-- 한 줄 라벨. 피그마 P0x/S0x에는 없어 작은 파란 라벨로만 유지 -->
+                <!-- 파란 한 줄 라벨 (피그마 v2 P01 1359:6 · P02 1377:6 — 14 Bold #1F63E0) -->
                 <LinearLayout
                     android:id="@+id/row_eyebrow"
                     android:layout_width="wrap_content"
@@ -120,7 +120,7 @@
                         android:includeFontPadding="false"
                         android:letterSpacing="-0.015"
                         android:textColor="@color/brand_ink"
-                        android:textSize="13sp"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 

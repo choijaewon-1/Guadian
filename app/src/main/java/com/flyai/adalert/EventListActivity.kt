@@ -3,6 +3,7 @@ package com.flyai.adalert
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -44,6 +45,9 @@ class EventListActivity : Activity() {
         const val REPEAT_AT = 2
         /** 주황 연한 바탕(#FFF1E0) 위의 글자 — 시안 07G·11G-2 값 */
         const val REPEAT_INK = "#8A4A00"
+
+        /** 같은 주황 글자를 「확인 필요」·「안내」 알약에도 쓴다 */
+        const val CAUTION_INK = REPEAT_INK
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,13 +64,18 @@ class EventListActivity : Activity() {
                 visibility = android.view.View.VISIBLE
             }
         }
-        mapOf(R.id.chip_all to ALL, R.id.chip_todo to TODO, R.id.chip_done to DONE)
-            .forEach { (id, which) ->
-                findViewById<TextView>(id).setOnClickListener { filter = which; render() }
-            }
         findViewById<Button>(R.id.btn_top).apply {
             setOnClickListener { openWorst() }
             Look.mintShadow(this)
+        }
+        Home.tabs(this, 1, Home.TABS_GUARDIAN) { i ->
+            Home.open(
+                this, when (i) {
+                    0 -> GuardianHomeActivity::class.java
+                    2 -> ReportListActivity::class.java
+                    else -> MeActivity::class.java
+                }
+            )
         }
     }
 
@@ -112,17 +121,15 @@ class EventListActivity : Activity() {
         // 날짜 바뀌는 자리에 라벨, 그 날의 줄은 회색 카드 하나에 묶음(시안 07G).
         // 시각만 있으면 어제·오늘 구분 불가.
         var day = ""
-        var card: LinearLayout? = null
         shown.forEach { e ->
             val label = dayLabel(e.at)
             if (label != day) {
                 day = label
-                list.addView(Row.day(this, label))
-                card = Row.card(this).also { list.addView(it) }
-            } else {
-                card?.addView(Row.divider(this))
+                list.addView(Row.day(this, label).apply {
+                    setPadding(0, dp(if (list.childCount == 0) 0 else 18), 0, dp(11))
+                })
             }
-            card?.addView(row(e))
+            list.addView(card(e))
         }
         repeatCard()?.let { list.addView(it) }
 
@@ -134,35 +141,100 @@ class EventListActivity : Activity() {
     }
 
     /**
-     * 한 줄 (시안 07G): 왼쪽 색 막대 · "사이트 · 유형" · "시각 · 결과" · 오른쪽 등급 알약.
-     * 시각은 오른쪽이 아니라 설명 줄 앞 — 오른쪽은 등급 자리.
+     * 기록 한 장 (시안 v2 07G Record/… — #F5F7FA r16 · 100 · 안쪽 20).
+     *
+     * v1은 날짜별로 카드 하나에 줄을 쌓고 왼쪽에 색 막대를 두었지만, v2는 기록마다 카드 한 장이고
+     * 막대가 없다. 대신 상태를 알약 둘로 말한다 — 왼쪽 아래는 보호자가 할 일(확인 필요 / 확인 완료),
+     * 오른쪽 위는 앱이 한 일(차단 / 안내).
+     *
+     * 시안의 제목은 유형뿐이라 호스트를 시각 옆에 붙였다. 기록 둘이 같은 유형이면 제목만으로는
+     * 구분이 안 된다. 주소 전체가 아니라 호스트만 — [Family.logEvent] 참고.
      */
-    private fun row(e: Family.Event): LinearLayout {
-        val tone = Look.tone(e.risk)
-        val badge = when (e.risk) {
-            "HIGH" -> Triple("고위험", Look.DANGER, Look.DANGER_TINT)
-            // 주황 알약 위의 글자 — 시안 07G 값 #8A4A00
-            "MEDIUM" -> Triple("중위험", "#8A4A00", Look.WARN_TINT)
-            else -> Triple("저위험", Look.MINT, Look.MINT_TINT)
-        }
-        val where = e.host.ifEmpty { "주소를 확인하지 못함" }
-        val what = e.typeLabel.ifEmpty { if (e.stopped) "위험 광고 차단" else "위험 사이트 이동" }
-        return Row.bar(
-            ctx = this,
-            color = tone.line,
-            title = "$where · $what",
-            sub = buildString {
-                e.at?.let { append(hhmm.format(it)); append(" · ") }
-                append(if (e.stopped) "차단됨" else "안내함")
-                if (e.done) append(" · 확인 완료")
-            },
-            badge = badge.first,
-            badgeInk = badge.second,
-            badgeTint = badge.third,
-            dim = e.done,
-            onTap = { open(e) }
-        )
+    private fun card(e: Family.Event) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = Look.box(this@EventListActivity, Look.CARD, null, 16)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) }
+        setOnClickListener { open(e) }
+
+        addView(LinearLayout(this@EventListActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            addView(TextView(this@EventListActivity).apply {
+                text = e.typeLabel.ifEmpty {
+                    if (e.stopped) "위험 광고 차단" else "위험 사이트 이동"
+                }
+                textSize = 15.5f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                typeface = Look.bold(this@EventListActivity)
+                setTextColor(Look.color(if (e.done) Look.INK_SOFT else Look.INK))
+            })
+            addView(LinearLayout(this@EventListActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(12), 0, 0)
+                addView(chip(
+                    if (e.done) "확인 완료" else "확인 필요",
+                    if (e.done) Look.MINT else CAUTION_INK,
+                    if (e.done) Look.MINT_TINT else Look.WARN_TINT, 24, 12
+                ))
+                addView(TextView(this@EventListActivity).apply {
+                    text = buildString {
+                        e.at?.let { append(hhmm.format(it)) }
+                        if (e.host.isNotEmpty()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(e.host)
+                        }
+                    }
+                    textSize = 12.5f
+                    letterSpacing = -0.015f
+                    includeFontPadding = false
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(Look.color(Look.INK_SOFT))
+                    setPadding(dp(10), 0, 0, 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                })
+            })
+        })
+
+        // 오른쪽 위 알약 — 시안은 모서리를 6으로 두어 왼쪽 알약(r12)과 모양을 구분한다
+        addView(chip(
+            if (e.stopped) "차단" else "안내",
+            if (e.stopped) Look.DANGER else CAUTION_INK,
+            if (e.stopped) Look.DANGER_TINT else Look.WARN_TINT, 22, 6
+        ).apply {
+            (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(10)
+        })
     }
+
+    /** 알약 하나 (시안 Chip/State — 11.5 Bold · 안쪽 가로 10) */
+    private fun chip(text: String, ink: String, tint: String, height: Int, radius: Int) =
+        TextView(this).apply {
+            this.text = text
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            typeface = Look.bold(this@EventListActivity)
+            setTextColor(Look.color(ink))
+            background = Look.pill(this@EventListActivity, tint, radius)
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(height)
+            )
+        }
 
     /**
      * 같은 사이트 반복 출현 (시안 11G-2 '반복해서 위험이 발생한 출처').
@@ -231,24 +303,35 @@ class EventListActivity : Activity() {
     }
 
     /**
-     * 칩 셋 (시안 07G): 높이 24 · r999 · 13 Bold. 켜진 것 #1F63E0 바탕에 흰 글자,
-     * 나머지 #EEF1F5 바탕에 #525C6E.
+     * 세그먼트 필터 (시안 v2 Filter/Segment 1383:3).
+     * 틀은 #EEF1F5 r12 · 40, 고른 칸만 흰 알약 r10 · 32. 글자는 13 Bold.
+     * 칸 폭은 글자 길이에 따라 — 시안도 100/124/86으로 제각각이다.
      */
     private fun chips() {
+        val bar = findViewById<LinearLayout>(R.id.chips)
+        bar.background = Look.box(this, Look.LINE_SOFT, null, 12)
+        bar.removeAllViews()
         listOf(
-            R.id.chip_all to "전체 ${events.size}",
-            R.id.chip_todo to "확인 필요 ${events.count { !it.done }}",
-            R.id.chip_done to "완료 ${events.count { it.done }}",
-        ).forEachIndexed { i, (id, label) ->
-            findViewById<TextView>(id).apply {
+            "전체 " + events.size,
+            "확인 필요 " + events.count { !it.done },
+            "완료 " + events.count { it.done },
+        ).forEachIndexed { i, label ->
+            val on = filter == i
+            bar.addView(TextView(this).apply {
                 text = label
-                val on = filter == i
-                setTextColor(Look.color(if (on) Look.ON_MINT else Look.INK_SOFT))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                letterSpacing = -0.015f
+                includeFontPadding = false
                 typeface = Look.bold(this@EventListActivity)
-                background = Look.pill(
-                    this@EventListActivity, if (on) Look.MINT else Look.LINE_SOFT, 999
+                setTextColor(Look.color(if (on) Look.INK else Look.INK_SOFT))
+                if (on) background = Look.box(this@EventListActivity, Look.ON_MINT, null, 10)
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
                 )
-            }
+                setOnClickListener { filter = i; render() }
+            })
         }
     }
 

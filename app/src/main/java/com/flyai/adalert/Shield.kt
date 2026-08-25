@@ -73,11 +73,21 @@ class Shield(
          * 판정마다 다른 말이 나오면 어르신이 매번 처음부터 읽고 판단해야 한다. 서버 판정은
          * **등급을 고르는 데만** 쓰고 화면 글자는 늘 같게 둔다 — 두 번째 만났을 때는 읽지
          * 않고 모양만으로 알아보게 하려는 것.
+         *
+         * 설명이 「…해요」가 아니라 「…할 수 있어요」인 것도 시안 그대로다(2-5·2-6).
+         * 우리가 본 것은 그 페이지의 징후지 사기 그 자체가 아니다 — 단정해 놓고 아니었을 때,
+         * 다음부터는 이 화면을 믿지 않게 된다.
          */
         const val WARN_TITLE = "주의가 필요한 광고예요"
-        const val WARN_BODY = "돈이나 개인정보를 요구해요"
+        const val WARN_BODY = "돈이나 개인정보를 요구할 수 있어요"
         const val BLOCK_TITLE = "위험한 접속을 막았어요"
-        const val BLOCK_BODY = "사기나 앱 설치로 이어져요"
+        const val BLOCK_BODY = "사기나 앱 설치로 이어질 수 있어요"
+        const val APK_TITLE = "설치하면 안돼요"
+        const val APK_BODY = "출처를 알 수 없는 설치 파일이에요"
+
+        /** 시안 2-4 「광고 탐지 중」 — 제목 두 줄과 흰 알약 버튼 */
+        const val CHECK_TITLE = "안전한지\n확인하고 있어요"
+        const val CHECK_LEAVE = "안전하게 돌아가기"
         val COLOR_LOW = Look.SAFE
         val COLOR_WORKING = Look.UNKNOWN
 
@@ -154,11 +164,14 @@ class Shield(
         attach()
         render(
             tone = COLOR_WORKING,
-            title = "확인 중",
-            body = "잠시 멈췄어요.\n안전한 곳인지 확인하고 있어요.",
+            // 시안 2-4 — 제목이 곧 설명이라 아래 설명 줄은 두지 않는다
+            title = CHECK_TITLE,
+            body = "",
             signalTitle = "확인 중",
             signalSub = WebNode.hostOf(url) ?: url,
-            primary = null,
+            // 시안에는 흰 알약 「안전하게 돌아가기」가 있다. 판정이 최대 12초까지
+            // 걸릴 수 있어(ANALYZE_TIMEOUT_MS) 그동안 나갈 길이 없으면 갇힌 화면이 된다
+            primary = CHECK_LEAVE,
             secondary = null,
         )
         handler.removeCallbacks(timeout)
@@ -205,13 +218,15 @@ class Shield(
         handler.removeCallbacks(timeout)
         render(
             tone = COLOR_HIGH,
-            title = "사기 (위험) 접속 차단",
-            body = "공식 앱스토어가 아닌 곳에서 받은 출처 불명 설치 파일(APK)이에요.\n설치할 수 없어요.",
+            // 시안 2-8(1040:2)의 글자 그대로. 등급별 고정 문구와 같은 규칙 —
+            // 짧고 늘 같아야 두 번째부터는 읽지 않고 모양만으로 알아본다
+            title = APK_TITLE,
+            body = APK_BODY,
             signalTitle = "APK 설치 · $fileName",
             signalSub = from?.let { "$it 에서 전달됨" } ?: "받은 곳을 알 수 없어요",
             primary = "돌아가기",
             secondary = null,
-            chip = "설치 차단",      // 피그마 2-8의 칩 글자
+            chip = "차단",
         )
     }
 
@@ -346,7 +361,10 @@ class Shield(
         val group = root ?: return
         box.removeAllViews()
 
-        val working = tone == COLOR_WORKING && primary == null && secondary == null
+        // 「확인 중」은 색 하나로 구분한다. v2에서 이 화면에도 버튼이 생겨(2-4)
+        // 「버튼이 없으면 확인 중」이라는 이전 판별은 더 이상 성립하지 않는다.
+        // COLOR_WORKING을 쓰는 곳은 [showAnalyzing] 하나뿐이다
+        val working = tone == COLOR_WORKING
         // 2-4 "확인 중"은 밴드가 아니라 **화면 전체** 어둡게(rgba(0,0,0,.88)). 밴드는 투명
         group.setBackgroundColor(if (working) SCRIM_WORKING else SCRIM_BAND)
         box.setBackgroundColor(if (working) Color.TRANSPARENT else BAND)
@@ -441,18 +459,20 @@ class Shield(
             ).apply { topMargin = dp(8) }
         })
 
-        // spec.md 2 · "확인 중"에는 동작 없음(빈칸). 버튼 없이 문구만 — 판정 도착 시 버튼 생성
         if (primary == null && secondary == null) return
         content.addView(LinearLayout(service).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
-            ).apply { topMargin = dp(24) }
+            ).apply { topMargin = dp(if (working) 30 else 24) }
             // 피그마: 주 202 · 간격 14 · 보조 126 (342 안에서). 보조가 없으면 주가 전체 차지
-            if (primary != null) addView(bandButton(primary, buttonOf(tone), filled = true) {
-                hide()
-                onLeave()
-            }, LinearLayout.LayoutParams(0, dp(52), if (secondary != null) 202f else 1f))
+            if (primary != null) addView(
+                bandButton(primary, buttonOf(tone), filled = true, white = working) {
+                    hide()
+                    onLeave()
+                },
+                LinearLayout.LayoutParams(0, dp(52), if (secondary != null) 202f else 1f)
+            )
             if (secondary != null) addView(bandButton(secondary, buttonOf(tone), filled = false) {
                 hide()
                 (onSecondary ?: onStay)()
@@ -463,7 +483,14 @@ class Shield(
     }
 
     /** 밴드 버튼 — 글씨는 둘 다 17 Bold 흰. 바탕만 다름: 주 상태색 채움 / 보조 흰 18% (r8) */
-    private fun bandButton(label: String, accent: String, filled: Boolean, onTap: () -> Unit) =
+    private fun bandButton(
+        label: String,
+        accent: String,
+        filled: Boolean,
+        /** 시안 2-4의 흰 알약 — 어두운 화면 전체 위에서는 상태색보다 흰색이 눈에 든다 */
+        white: Boolean = false,
+        onTap: () -> Unit,
+    ) =
         TextView(service).apply {
             text = label
             textSize = 17f
@@ -476,10 +503,16 @@ class Shield(
             // 주·보조 버튼의 글씨를 **크기·굵기·색까지 같게** 둔다. 무게가 다르면
             // 어르신에게는 흐린 쪽이 "눌러도 되는 것"처럼 보인다 — 어느 쪽을 권하는지는
             // 바탕색(상태색 채움 vs 흰 18%)만으로 말한다
-            setTextColor(Color.WHITE)
+            setTextColor(if (white) Look.color(Look.INK) else Color.WHITE)
             background = GradientDrawable().apply {
-                setColor(if (filled) Look.color(accent) else Color.argb(46, 255, 255, 255))
-                cornerRadius = dp(8).toFloat()
+                setColor(
+                    when {
+                        white -> Color.WHITE
+                        filled -> Look.color(accent)
+                        else -> Color.argb(46, 255, 255, 255)
+                    }
+                )
+                cornerRadius = dp(if (white) 26 else 8).toFloat()
             }
             isClickable = true
             setOnClickListener { onTap() }

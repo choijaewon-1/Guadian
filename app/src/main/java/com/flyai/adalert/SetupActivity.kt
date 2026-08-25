@@ -9,25 +9,26 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 보호 대상자 설정 (피그마 P01 · 1084:108) — 보호자가 먼저 걷는 네 걸음의 첫 화면.
+ * 보호할 가족 설정 (피그마 v2 · P01 · 1036:5) — 보호자가 먼저 걷는 네 걸음의 첫 화면.
  *
  * ## 연결보다 설정이 먼저인 이유
  * 어르신 폰에서 할 일 최소화. 보호자가 위험 대응·알림 범위·큰 글씨까지 미리 정해 두면
  * 어르신 쪽은 **확인·동의만**. 이 화면은 앞으로 정할 것 세 줄 미리보기.
  *
- * 피그마 P01의 카드 줄에는 아이콘 없음 — 제목 16.5 Bold + 설명 13.5 Regular,
- * 줄 사이 1px #E6E9EE 선뿐.
+ * 시안 v2의 카드 줄에는 왼쪽 아이콘 24가 있다 — 방패 · 종 · 한글 '가'.
+ * '가'만 그림이 아닌 글자라 [Step.row]의 glyph 자리를 쓰되 동그라미는 투명하게 둔다.
  */
 class SetupActivity : Activity() {
 
-    private class Item(val title: String, val desc: String)
+    /** 동그라미 없이 글자만 놓기 위한 투명 바탕 (시안의 '가'에는 배경이 없다) */
+    private companion object { const val NO_TINT = "#00000000" }
+
+    private class Item(val icon: Int, val glyph: String, val title: String, val desc: String)
 
     private val items = listOf(
-        // 첫 줄 설명은 피그마('막을지 알릴지 정해요')가 아닌 앱 문구 —
-        // spec.md대로 보호 방식은 선택이 아닌 고정.
-        Item("위험 대응 방식", "고위험은 자동 차단, 중위험은 확인"),
-        Item("보호자 알림 범위", "어떤 상황에서 알림을 받을지 정해요"),
-        Item("쉬운 화면 설정", "큰 글씨와 단순한 안내를 켜요"),
+        Item(R.drawable.ic_p01_shield, "", "위험 대응 방식", "일반, 주의, 차단"),
+        Item(R.drawable.ic_p01_bell, "", "보호자 알림 범위", "필요한 위험 정보만 전달"),
+        Item(0, "가", "쉬운 화면 설정", "큰 글씨와 명확한 안내"),
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,26 +37,30 @@ class SetupActivity : Activity() {
         Insets.apply(this)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
-        Step.progress(this, "1/4")
+        Step.progress(this, "보호자 1/4")
 
         val list = findViewById<LinearLayout>(R.id.box_list)
         items.forEachIndexed { i, it ->
             if (i > 0) list.addView(Step.divider(this))
-            list.addView(Step.row(this, 0, "", Look.CARD, Look.INK, it.title, it.desc, dot = false))
+            list.addView(
+                Step.row(
+                    this, it.icon, it.glyph, NO_TINT, Look.MINT, it.title, it.desc,
+                    dotSize = 24, dotGap = 16, glyphSize = 17f
+                )
+            )
         }
 
-        // 어르신 이름을 알면 "어머니" → 실제 이름
+        // 어르신 이름을 알면 "보호할 가족" → 실제 이름
         Family.profiles { all ->
             val name = all.firstOrNull { it.isSenior }?.name
             if (name != null) runOnUiThread {
-                findViewById<TextView>(R.id.text_heading).text = "${name}의 안심폰을\n간단하게 준비해요"
-                findViewById<TextView>(R.id.text_notice).text =
-                    "설정은 나중에 언제든 바꿀 수 있어요.\n${name} 휴대폰에서도 확인할 수 있어요."
+                findViewById<TextView>(R.id.text_heading).text =
+                    "${name}님의 휴대폰을\n간단하게 준비해요"
             }
         }
 
         findViewById<Button>(R.id.btn_next).setOnClickListener {
-            startActivity(Intent(this, NotifyActivity::class.java))
+            startActivity(Intent(this, PolicyActivity::class.java))
         }
     }
 }

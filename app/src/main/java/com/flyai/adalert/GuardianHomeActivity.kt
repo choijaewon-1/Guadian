@@ -2,11 +2,8 @@ package com.flyai.adalert
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
-import android.graphics.Canvas
-import android.graphics.DashPathEffect
-import android.graphics.Paint
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -20,23 +17,36 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * 보호자 홈 (피그마 H2) — 자녀가 아침에 여는 화면.
+ * 보호자 홈 (피그마 v2 · H2-B 1506:8 · H2-R 1435:177 · E02 1039:333 · 조용한 날 1498:2).
  *
- * 어르신 홈 = "괜찮다", 여기 = **"오늘 무슨 일이 있었나"**. 같은 기록, 보는 사람이 달라 첫 줄도 다름.
+ * 어르신 홈이 "괜찮다"라면 여기는 **"오늘 무슨 일이 있었나"**다. 같은 기록이라도
+ * 보는 사람이 달라 첫 줄이 다르다.
  *
- * 순서: 워드마크·이니셜 → 인사 → 파랑 히어로 카드(오늘의 보호 상태 3단계 + 결과 요약)
- * → 오늘의 기록 목록 → 유형별 막대 → 주간 리포트 버튼.
- * 히어로 카드의 '지금 확인하기' = 이 화면의 목적 — 보고 끝이 아니라 확인하러 가게 유도.
- * 오늘 기록 없는 날: 피그마 E02대로 비움 — 인사 한 줄 · 최근 7일 막대 · 리포트 버튼뿐.
+ * ## 화면 하나, 상태 카드 넷
+ * 시안은 홈을 네 장으로 그려 두었지만 아래 세 카드(오늘 처리한 일 · 안심 요약 · 가족)는
+ * 모두 같다. 다른 것은 맨 위 **상태 카드** 하나뿐이라 여기서도 카드 하나만 갈아 끼운다.
  *
- * 피그마 값: 히어로 342×160 · r18 · #1F63E0 / 기록 카드 #F5F7FA · r16 · 줄 72 ·
- * 색 막대 4×40 r2 · 칩 #EEF1F5 h24 r999 / 보조 버튼 56 · r12 · #EEF1F5.
+ *   연결 전   (E02)  : 파랑 · 「연결 전」 · 흰 버튼 「가족 연결코드 받기」 + 3단계 안내 카드
+ *   확인 필요 (H2-R) : 빨강 · 「확인 필요 n건」 · 전화하기 / 기록 보기
+ *   보호한 날 (H2-B) : 파랑 · 「보호 완료」 · 「오늘 위험한 이동 n번을 모두 막았어요」
+ *   조용한 날 (1498) : 파랑 · 「보호 완료」 · 「오늘은 조용해요」
+ *
+ * v1의 진한 파랑 히어로 카드와 오늘의 기록 목록·유형별 막대는 v2에서 사라졌다.
+ * 기록은 아래 탭의 「알림」이, 통계는 「안심요약」이 맡는다.
  */
 class GuardianHomeActivity : Activity() {
 
+    private companion object {
+        /** 시안 H2-R Card/ActionNeeded — 연한 빨강 바탕과 그 위의 글자색 */
+        const val ALERT_TINT = "#FFECE9"
+        const val ALERT_INK = "#A11419"
+        /** 상태 카드 왼쪽 세로 막대 (시안: 4px, 카드 높이 전체) */
+        const val EDGE = 4
+    }
+
     private val hhmm = SimpleDateFormat("a h:mm", Locale.KOREA)
 
-    /** 어르신 이름 + 마지막으로 그린 기록 — 이름 늦게 도착 시 재그리기용 보관 */
+    /** 어르신 이름 + 마지막으로 그린 기록 — 이름이 늦게 도착하면 다시 그린다 */
     private var seniorName: String? = null
     private var lastEvents: List<Family.Event> = emptyList()
 
@@ -49,6 +59,7 @@ class GuardianHomeActivity : Activity() {
         Home.tabs(this, 0, Home.TABS_GUARDIAN) { i ->
             when (i) {
                 1 -> Home.open(this, EventListActivity::class.java)
+                2 -> Home.open(this, ReportListActivity::class.java)
                 else -> Home.open(this, MeActivity::class.java)
             }
         }
@@ -59,17 +70,16 @@ class GuardianHomeActivity : Activity() {
         Family.loadEvents(100) { all -> runOnUiThread { lastEvents = all; draw(all) } }
     }
 
+    /** 시안: 워드마크 17(y58) · 인사 24 Bold/32(y92) · 오른쪽 이니셜 40 원 */
     private fun header() {
         val header = findViewById<LinearLayout>(R.id.header)
         header.removeAllViews()
 
-        // 피그마 H2: 워드마크 20 (y52~92) + 오른쪽 이니셜 40 원
         val avatar = Home.avatar(this, "")
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
-            addView(Home.wordmark(this@GuardianHomeActivity).apply {
+            addView(Home.wordmark(this@GuardianHomeActivity, 17f, Look.MINT).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                 )
@@ -77,28 +87,17 @@ class GuardianHomeActivity : Activity() {
             addView(avatar)
         })
 
-        // 피그마: 24 Bold /132% #0D1220 (y112) · 아래 15 Regular /145% #525C6E (y152)
         val hello = TextView(this).apply {
             text = "안녕하세요"
             textSize = 24f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.32f)
+            setLineSpacing(0f, 1.33f)
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(Look.INK))
-            setPadding(0, dp(20), 0, 0)
+            setPadding(0, dp(13), 0, 0)
         }
         header.addView(hello)
-        header.addView(TextView(this).apply {
-            tag = "mood"
-            text = "오늘은"
-            textSize = 15f
-            letterSpacing = -0.015f
-            includeFontPadding = false
-            setLineSpacing(0f, 1.45f)
-            setTextColor(Look.color(Look.INK_SOFT))
-            setPadding(0, dp(6), 0, dp(4))
-        })
 
         Family.profiles { all ->
             val me = Family.current(this)?.name ?: all.firstOrNull { !it.isSenior }?.name
@@ -107,7 +106,7 @@ class GuardianHomeActivity : Activity() {
                 hello.text = if (me != null) "안녕하세요, ${me}님" else "안녕하세요"
                 avatar.text = me?.take(1) ?: ""
                 seniorName = senior
-                if (lastEvents.isNotEmpty()) draw(lastEvents)
+                draw(lastEvents)
             }
         }
     }
@@ -120,288 +119,348 @@ class GuardianHomeActivity : Activity() {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.time
-        val yesterdayFrom = Calendar.getInstance().apply {
-            time = from; add(Calendar.DAY_OF_YEAR, -1)
-        }.time
-
         val today = all.filter { it.at?.after(from) == true }
-        val yesterday = all.filter {
-            it.at?.after(yesterdayFrom) == true && it.at.before(from)
-        }
 
-        // 인사 아래 한 줄 — 피그마 H2 '오늘 확인할 일이 있어요' · E02 '오늘도 조용히 보호 중이에요'
-        findViewById<LinearLayout>(R.id.header).findViewWithTag<TextView>("mood")?.text =
-            if (today.isEmpty()) "오늘도 조용히 보호 중이에요" else "오늘 확인할 일이 있어요"
-
-        // 조용한 날(E02): 히어로·기록 목록 없음 — 최근 7일 막대와 리포트 버튼뿐
-        if (today.isEmpty()) { quietDay(body, all); return }
-
-        body.addView(hero(today))
-        body.addView(Home.label(this, "오늘의 기록"))
-        body.addView(records(today))
-        body.addView(kinds(today, yesterday))
-        body.addView(Home.secondary(this, "주간 리포트 보기") {
-            Home.open(this, ReportActivity::class.java)
-        }.apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
-        })
-    }
-
-    /**
-     * 조용한 날 (피그마 E02 · 보호자 조용한 날).
-     *
-     * 위험 없는 날 빨간 막대·알약 표시 불필요. 시안: 인사 아래 비움, 아래쪽에 '최근 7일'
-     * 막대 카드와 '주간 리포트 보기'만 — 오늘은 조용해도 이번 주는 한눈에.
-     * 인사 끝(y≈164)~라벨(y356) 빈 자리 그대로 유지.
-     */
-    private fun quietDay(body: LinearLayout, all: List<Family.Event>) {
-        body.addView(Look.gap(this, 172))
-        body.addView(Home.label(this, "최근 7일"))
-        body.addView(weekBars(all))
-        body.addView(Home.secondary(this, "주간 리포트 보기") {
-            Home.open(this, ReportActivity::class.java)
-        }.apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(28)
-        })
-    }
-
-    /**
-     * 최근 7일 막대 (피그마 E02: 카드 342×140 · #F5F7FA · r16 · 막대 26 폭 · r6 · 최대 18 높이 ·
-     * 0건은 3 높이 회색 · 아래 10에 요일 12 Bold #8E97A6). 건수 숫자 표기 없음 —
-     * 조용한 날의 카드라 "어느 요일에 있었나"만 표시. 자세한 수는 주간 리포트 담당.
-     * 요일 순서·세는 규칙은 리포트와 동일([ReportStats.byDay]).
-     */
-    private fun weekBars(all: List<Family.Event>) = LinearLayout(this).apply {
-        val counts = ReportStats.byDay(ReportStats.week(all, 0))
-        val top = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.BOTTOM
-        background = Look.pill(this@GuardianHomeActivity, Look.CARD, Look.RADIUS_CARD)
-        setPadding(dp(30), 0, dp(30), dp(28))
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(140)
-        )
-        ReportStats.DAYS.forEachIndexed { i, day ->
-            val n = counts[i]
-            addView(LinearLayout(this@GuardianHomeActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
-                addView(View(this@GuardianHomeActivity).apply {
-                    // 시안의 0건 막대색(#D7DBE2)은 토큰에 없음 → 가장 가까운 구분선 색 사용
-                    background = Look.pill(
-                        this@GuardianHomeActivity, if (n == 0) Look.LINE else Look.UNKNOWN, 6
-                    )
-                    layoutParams = LinearLayout.LayoutParams(
-                        dp(26), if (n == 0) dp(3) else dp(18 * n / top).coerceAtLeast(dp(6))
-                    )
-                })
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    text = day
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    letterSpacing = -0.015f
-                    includeFontPadding = false
-                    typeface = Look.bold(this@GuardianHomeActivity)
-                    setTextColor(Look.color(Look.INK_MUTED))
-                    setPadding(0, dp(10), 0, 0)
-                })
+        // 연결 전에는 아래 세 카드가 말할 것이 없다 — 시안 E02도 연결 안내만 보여 준다
+        if (Family.familyId == null) {
+            body.addView(notLinkedCard())
+            body.addView(Home.label(this, "가족 연결은 이렇게 진행돼요", 15f).apply {
+                typeface = Look.medium(this@GuardianHomeActivity)
+                setPadding(0, dp(28), 0, dp(10))
             })
+            body.addView(howToCard())
+            return
         }
+
+        val open = today.filter { !it.done }
+        body.addView(if (open.isEmpty()) safeCard(today) else actionCard(open))
+
+        body.addView(Home.label(this, "오늘 처리한 일").apply {
+            setPadding(0, dp(20), 0, dp(10))
+        })
+        body.addView(todayDone(today))
+
+        body.addView(rowCard(
+            R.drawable.ic_h2_list, "이번 주 안심 요약",
+            if (today.isEmpty()) "조용한 상태가 유지되고 있어요" else "자세히 보기",
+            chev = true, top = 20
+        ) { Home.open(this, ReportActivity::class.java) })
+
+        body.addView(rowCard(
+            R.drawable.ic_h2_people, seniorName?.let { "${it}님" } ?: "보호 중인 가족",
+            "보호 중", chev = false, top = 12
+        ) { Home.open(this, ProfileActivity::class.java) })
     }
 
+    // ── 상태 카드 ────────────────────────────────────────────────────────────
+
     /**
-     * 파랑 히어로 카드 (피그마 H2: 342×160 · r18 · #1F63E0 · 여백 24).
-     * 첫 줄 "OO의 오늘은" 14 Bold 88% 흰색 → 큰 글자 30 Bold → 요약 14 Regular → 흰 알약 136×36.
-     * spec.md 5 · 오늘의 보호 상태 3단계(안전/경고/심각): 오른쪽 위 흰 알약의 글자로 표시.
+     * 상태 카드의 바깥 틀 (시안 Card/State — r16 · 왼쪽 4px 세로 막대 · 안쪽 20).
+     * 막대와 본문을 가로로 놓고, 막대에 카드 높이 전체를 주기 위해 높이는 MATCH_PARENT.
      */
-    private fun hero(today: List<Family.Event>) = LinearLayout(this).apply {
-        val quiet = today.isEmpty()
-        val severe = today.any { it.risk == "HIGH" }
-        val level = when { quiet -> "안전"; severe -> "심각"; else -> "경고" }
-        val levelInk = when { quiet -> Look.MINT_DEEP; severe -> Look.ALERT_INK; else -> Look.WARN_PILL_INK }
-        val open = today.count { !it.done }
-        orientation = LinearLayout.VERTICAL
-        background = Look.pill(this@GuardianHomeActivity, Look.MINT, 18)
-        setPadding(dp(24), dp(16), dp(24), dp(16))
+    private fun stateCard(tint: String, edge: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = Look.box(this@GuardianHomeActivity, tint, null, 16)
+        clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(16) }
+        ).apply { topMargin = dp(22) }
 
-        addView(LinearLayout(this@GuardianHomeActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(this@GuardianHomeActivity).apply {
-                text = seniorName?.let { "${it}의 오늘은" } ?: "오늘은"
-                textSize = 14f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@GuardianHomeActivity)
-                setTextColor(0xE0FFFFFF.toInt()) // 흰색 88%
-                layoutParams = LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                )
-            })
-            // 3단계 상태 — 흰 알약 안의 글자 색만 분기
-            addView(TextView(this@GuardianHomeActivity).apply {
-                text = level
-                textSize = 12f
-                gravity = Gravity.CENTER
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@GuardianHomeActivity)
-                setTextColor(Look.color(levelInk))
-                background = Look.pill(this@GuardianHomeActivity, Look.BG, 12)
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-            })
+        addView(View(this@GuardianHomeActivity).apply {
+            setBackgroundColor(Look.color(edge))
+            layoutParams = LinearLayout.LayoutParams(dp(EDGE), LinearLayout.LayoutParams.MATCH_PARENT)
         })
         addView(LinearLayout(this@GuardianHomeActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20) - dp(EDGE), dp(20), dp(20), dp(20))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+    }
+
+    /** 상태 카드의 본문 자리 (막대 다음 칸) */
+    private fun bodyOf(card: LinearLayout) = card.getChildAt(1) as LinearLayout
+
+    /** 시안 Chip/State — 진한 바탕에 흰 글자 12 Bold · 높이 26 */
+    private fun chip(text: String, fill: String, radius: Int) = TextView(this).apply {
+        this.text = text
+        textSize = 12f
+        gravity = Gravity.CENTER
+        letterSpacing = -0.015f
+        includeFontPadding = false
+        typeface = Look.bold(this@GuardianHomeActivity)
+        setTextColor(Look.color(Look.ON_MINT))
+        background = Look.pill(this@GuardianHomeActivity, fill, radius)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)
+        )
+    }
+
+    /** 카드 안 큰 글 20 Bold/26 · 그 아래 설명 13.5/20 */
+    private fun stateText(card: LinearLayout, title: String, sub: String, ink: String, subInk: String) {
+        val box = bodyOf(card)
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 20f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setLineSpacing(dp(6).toFloat(), 1f)
+            typeface = Look.bold(this@GuardianHomeActivity)
+            setTextColor(Look.color(ink))
+            setPadding(0, dp(12), 0, 0)
+        })
+        box.addView(TextView(this).apply {
+            text = sub
+            textSize = 13.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Look.color(subInk))
+            setPadding(0, dp(8), 0, 0)
+        })
+    }
+
+    /** 시안 1498:38 / 1506:44 — 조용한 날과 보호한 날. 문구만 다르고 모양은 같다 */
+    private fun safeCard(today: List<Family.Event>) =
+        stateCard(Look.MINT_TINT, Look.MINT).also { card ->
+            val stopped = today.count { it.stopped }
+            bodyOf(card).addView(chip("보호 완료", Look.MINT, 13))
+            stateText(
+                card,
+                if (stopped > 0) "오늘 위험한 이동 ${stopped}번을\n모두 막았어요" else "오늘은 조용해요",
+                if (stopped > 0) "지금 확인이 필요한 일은 없어요"
+                else "감지된 위험이 없고 보호는 정상 연결 상태예요",
+                Look.INK, Look.INK_SOFT
+            )
+        }
+
+    /** 시안 H2-R 1435:191 — 아직 확인하지 않은 일이 있는 날. 알약 모서리가 6이다(r13 아님) */
+    private fun actionCard(open: List<Family.Event>) =
+        stateCard(ALERT_TINT, Look.DANGER).also { card ->
+            val newest = open.first()
+            val who = seniorName?.let { "${it}님께" } ?: "가족에게"
+            bodyOf(card).addView(chip("확인 필요 ${open.size}건", Look.DANGER, 6))
+            stateText(
+                card,
+                "${who} 확인이 필요해요",
+                newest.at?.let { "${hhmm.format(it)} · ${newest.typeLabel}" } ?: newest.typeLabel,
+                ALERT_INK, ALERT_INK
+            )
+            bodyOf(card).addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(16), 0, 0)
+                addView(actionButton("전화하기", R.drawable.ic_h2_phone, true) { dial() }.apply {
+                    (layoutParams as LinearLayout.LayoutParams).rightMargin = dp(12)
+                })
+                addView(actionButton("기록 보기", 0, false) {
+                    Home.open(this@GuardianHomeActivity, EventListActivity::class.java)
+                })
+            })
+        }
+
+    /** 시안 1435:197/201 — 48 · r12 · 15 Bold. 왼쪽 파랑 채움, 오른쪽 흰 바탕 */
+    private fun actionButton(label: String, icon: Int, primary: Boolean, onTap: () -> Unit) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Look.box(
+                this@GuardianHomeActivity, if (primary) Look.MINT else Look.ON_MINT, null, 12
+            )
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            if (icon != 0) addView(ImageView(this@GuardianHomeActivity).apply {
+                setImageResource(icon)
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+                    .apply { rightMargin = dp(8) }
+            })
+            addView(TextView(this@GuardianHomeActivity).apply {
+                text = label
+                textSize = 15f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                typeface = Look.bold(this@GuardianHomeActivity)
+                setTextColor(Look.color(if (primary) Look.ON_MINT else ALERT_INK))
+            })
+            setOnClickListener { onTap() }
+        }
+
+    /** 시안 E02 1382:44 — 연결 전. 카드 안에 흰 버튼이 하나 들어간다 */
+    private fun notLinkedCard() = stateCard(Look.MINT_TINT, Look.DETECT).also { card ->
+        bodyOf(card).addView(chip("연결 전", Look.MINT, 13))
+        stateText(
+            card, "아직 연결된 가족이 없어요",
+            "가족의 휴대폰을 연결하면 보호가 시작돼요",
+            Look.INK, Look.INK_SOFT
+        )
+        bodyOf(card).addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, 0)
-            // 빈 상태 아키타입: 체크 픽토그램 + 0건 + 안심 문구
-            if (quiet) addView(TextView(this@GuardianHomeActivity).apply {
-                text = "✓"
+            background = Look.box(this@GuardianHomeActivity, Look.ON_MINT, null, 12)
+            setPadding(dp(18), 0, dp(18), 0)
+            isClickable = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+            ).apply { topMargin = dp(20) }
+            addView(TextView(this@GuardianHomeActivity).apply {
+                text = "가족 연결코드 받기"
                 textSize = 15f
-                gravity = Gravity.CENTER
+                letterSpacing = -0.015f
                 includeFontPadding = false
                 typeface = Look.bold(this@GuardianHomeActivity)
                 setTextColor(Look.color(Look.MINT))
-                background = Look.dot(Look.BG)
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
-                    .apply { rightMargin = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
             })
-            addView(TextView(this@GuardianHomeActivity).apply {
-                text = when {
-                    quiet -> "오늘 감지 0건"
-                    open > 0 -> "확인 필요 ${open}건"
-                    else -> "오늘 감지 ${today.size}건"
-                }
-                textSize = 30f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                setLineSpacing(0f, 1.2f)
-                typeface = Look.bold(this@GuardianHomeActivity)
-                setTextColor(Look.color(Look.ON_MINT))
+            addView(ImageView(this@GuardianHomeActivity).apply {
+                setImageResource(R.drawable.ic_h2_arrow)
+                layoutParams = LinearLayout.LayoutParams(dp(8), dp(14))
             })
-        })
-        addView(TextView(this@GuardianHomeActivity).apply {
-            // spec.md 5 · 오늘의 보호 결과 요약
-            val blocked = today.count { it.stopped }
-            text = when {
-                quiet -> "지금 확인할 일은 없어요"
-                blocked > 0 -> "고위험 행동 ${blocked}건을 막았고 실제 피해는 없었어요"
-                else -> "위험한 곳으로 ${today.size}건 이동했어요 · 아래에서 확인해 주세요"
+            setOnClickListener {
+                Home.open(this@GuardianHomeActivity, SetupActivity::class.java)
             }
-            textSize = 14f
-            letterSpacing = -0.015f
-            includeFontPadding = false
-            setLineSpacing(0f, 1.4f)
-            setTextColor(0xE0FFFFFF.toInt())
-            setPadding(0, dp(6), 0, 0)
-        })
-        if (!quiet) addView(TextView(this@GuardianHomeActivity).apply {
-            // 피그마: 흰 알약 136×36 · r18 · 13 Bold #1F63E0
-            text = "지금 확인하기"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            letterSpacing = -0.015f
-            includeFontPadding = false
-            typeface = Look.bold(this@GuardianHomeActivity)
-            setTextColor(Look.color(Look.MINT))
-            background = Look.pill(this@GuardianHomeActivity, Look.BG, 18)
-            layoutParams = LinearLayout.LayoutParams(dp(136), dp(36))
-                .apply { topMargin = dp(14) }
-            isClickable = true
-            setOnClickListener { Home.open(this@GuardianHomeActivity, EventListActivity::class.java) }
         })
     }
 
-    /**
-     * 오늘의 기록 (피그마 H2 '오늘의 기록' 카드: #F5F7FA · r16 · 줄 72 · 구분선 1px #E6E9EE).
-     * 줄마다 왼쪽 색 막대(설치 유도 빨강 · 위험 링크 주황 · 일반 파랑), 제목 15 Bold,
-     * 설명 13 #8E97A6 "시각 · 유형", 오른쪽 칩과 꺾쇠. 탭 → 해당 기록 상세.
-     */
-    private fun records(today: List<Family.Event>) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = Look.pill(this@GuardianHomeActivity, Look.CARD, Look.RADIUS_CARD)
-        setPadding(dp(20), 0, dp(20), 0)
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12) }
-
-        if (today.isEmpty()) {
+    /** 시안 E02 Card/연결 안내 1499:3 — 번호 동그라미 28 · 이름 15 Medium · 설명 13 */
+    private fun howToCard() = Home.card(this).apply {
+        setPadding(dp(20), dp(16), dp(20), dp(16))
+        listOf(
+            Triple("1", "연결 코드 받기", "아래 버튼을 누르면 코드가 나와요"),
+            Triple("2", "가족에게 전달", "문자 링크나 QR로 보내요"),
+            Triple("3", "연결 완료", "가족이 코드를 입력하면 연결돼요"),
+        ).forEachIndexed { i, (no, title, desc) ->
             addView(LinearLayout(this@GuardianHomeActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(0, dp(22), 0, dp(22))
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    text = "✓"
-                    textSize = 13f
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    typeface = Look.bold(this@GuardianHomeActivity)
-                    setTextColor(Look.color(Look.MINT))
+                setPadding(0, dp(if (i == 0) 0 else 14), 0, 0)
+                addView(FrameLayout(this@GuardianHomeActivity).apply {
                     background = Look.dot(Look.MINT_TINT)
-                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
-                        .apply { rightMargin = dp(8) }
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                        .apply { rightMargin = dp(12) }
+                    addView(TextView(this@GuardianHomeActivity).apply {
+                        text = no
+                        textSize = 14f
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        typeface = Look.bold(this@GuardianHomeActivity)
+                        setTextColor(Look.color(Look.MINT))
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    })
                 })
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    text = "오늘 감지 0건 · 지금 확인할 일은 없어요"
-                    textSize = 13.5f
-                    letterSpacing = -0.015f
-                    includeFontPadding = false
-                    setTextColor(Look.color(Look.INK_MUTED))
+                addView(LinearLayout(this@GuardianHomeActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    )
+                    addView(TextView(this@GuardianHomeActivity).apply {
+                        text = title
+                        textSize = 15f
+                        letterSpacing = -0.015f
+                        includeFontPadding = false
+                        typeface = Look.medium(this@GuardianHomeActivity)
+                        setTextColor(Look.color(Look.INK))
+                    })
+                    addView(TextView(this@GuardianHomeActivity).apply {
+                        text = desc
+                        textSize = 13f
+                        letterSpacing = -0.015f
+                        includeFontPadding = false
+                        setTextColor(Look.color(Look.INK_SOFT))
+                        setPadding(0, dp(6), 0, 0)
+                    })
                 })
-            })
-            return@apply
-        }
-
-        val shown = today.take(4)
-        shown.forEachIndexed { i, e ->
-            if (i > 0) addView(divider())
-            addView(record(e))
-        }
-        if (today.size > shown.size) {
-            addView(divider())
-            addView(TextView(this@GuardianHomeActivity).apply {
-                text = "기록 ${today.size}건 모두 보기"
-                textSize = 13.5f
-                gravity = Gravity.CENTER
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@GuardianHomeActivity)
-                setTextColor(Look.color(Look.MINT))
-                setPadding(0, dp(14), 0, dp(14))
-                isClickable = true
-                setOnClickListener { Home.open(this@GuardianHomeActivity, EventListActivity::class.java) }
             })
         }
     }
 
-    private fun record(e: Family.Event) = LinearLayout(this).apply {
+    // ── 아래 카드 셋 ──────────────────────────────────────────────────────────
+
+    /**
+     * 오늘 처리한 일 (시안 Card/TodayDone — 줄 14.5 Regular + 오른쪽 건수 15.5 Bold,
+     * 아래 구분선과 12.5 한 줄).
+     *
+     * 「위험한 이동」과 「설치 시도」를 나눠 세는 이유는 둘의 무게가 달라서다 —
+     * 이동은 되돌릴 수 있지만 설치는 되돌리기 어렵다. 0건은 회색으로 적어 파란 숫자가
+     * "오늘 실제로 막은 것"만 가리키게 한다.
+     */
+    private fun todayDone(today: List<Family.Event>) = Home.card(this).apply {
+        setPadding(dp(20), dp(20), dp(20), dp(16))
+        val apk = today.count { it.typeLabel == Family.KIND_APK }
+        val moved = today.count { it.stopped && it.typeLabel != Family.KIND_APK }
+
+        addView(countRow("위험한 이동을 막았어요", moved))
+        addView(countRow("설치 시도를 막았어요", apk).apply { setPadding(0, dp(14), 0, 0) })
+        addView(View(this@GuardianHomeActivity).apply {
+            setBackgroundColor(Look.color(Look.LINE))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1
+            ).apply { topMargin = dp(16) }
+        })
+        addView(TextView(this@GuardianHomeActivity).apply {
+            text = if (today.isEmpty()) "오늘은 감지된 위험이 없어요" else "모두 안전하게 처리했어요"
+            textSize = 12.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setTextColor(Look.color(Look.INK_SOFT))
+            setPadding(0, dp(14), 0, 0)
+        })
+    }
+
+    private fun countRow(label: String, n: Int) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(72)
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
         )
-        isClickable = true
-        setOnClickListener { open(e) }
+        addView(TextView(this@GuardianHomeActivity).apply {
+            text = label
+            textSize = 14.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setTextColor(Look.color(Look.INK))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        addView(TextView(this@GuardianHomeActivity).apply {
+            text = "${n}건"
+            textSize = 15.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            typeface = Look.bold(this@GuardianHomeActivity)
+            setTextColor(Look.color(if (n > 0) Look.MINT else Look.INK_MUTED))
+        })
+    }
 
-        // 유형별 색 막대 — 설치 유도=빨강, 위험 링크=주황, 일반=파랑
-        val bar = when {
-            e.typeLabel == Family.KIND_APK -> Look.BAR_APK
-            e.risk == "LOW" -> Look.UNKNOWN
-            else -> Look.BAR_LINK
-        }
-        addView(View(this@GuardianHomeActivity).apply {
-            background = Look.pill(this@GuardianHomeActivity, bar, 2)
-            layoutParams = LinearLayout.LayoutParams(dp(4), dp(40))
-                .apply { rightMargin = dp(14) }
+    /**
+     * 아이콘 + 두 줄 + 오른쪽 꺾쇠(또는 알약) 한 장
+     * (시안 Card/WeeklySummary 1506:30 · Card/Family 1506:37 — 72 · r16 · 아이콘 22).
+     */
+    private fun rowCard(
+        icon: Int, title: String, sub: String, chev: Boolean, top: Int, onTap: () -> Unit,
+    ) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Look.box(this@GuardianHomeActivity, Look.CARD, null, 16)
+        setPadding(dp(20), 0, dp(20), 0)
+        isClickable = true
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(72)
+        ).apply { topMargin = dp(top) }
+        setOnClickListener { onTap() }
+
+        addView(ImageView(this@GuardianHomeActivity).apply {
+            setImageResource(icon)
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                .apply { rightMargin = dp(10) }
         })
         addView(LinearLayout(this@GuardianHomeActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -409,8 +468,8 @@ class GuardianHomeActivity : Activity() {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
             )
             addView(TextView(this@GuardianHomeActivity).apply {
-                text = e.host.ifEmpty { e.typeLabel }
-                textSize = 15f
+                text = title
+                textSize = 16f
                 letterSpacing = -0.015f
                 includeFontPadding = false
                 maxLines = 1
@@ -419,242 +478,31 @@ class GuardianHomeActivity : Activity() {
                 setTextColor(Look.color(Look.INK))
             })
             addView(TextView(this@GuardianHomeActivity).apply {
-                text = buildString {
-                    e.at?.let { append(hhmm.format(it)); append(" · ") }
-                    append(e.typeLabel)
-                    if (e.stopped) append(" 차단")
-                }
+                text = sub
                 textSize = 13f
                 letterSpacing = -0.015f
                 includeFontPadding = false
-                maxLines = 1
-                setTextColor(Look.color(Look.INK_MUTED))
-                setPadding(0, dp(4), 0, 0)
+                setTextColor(Look.color(Look.INK_SOFT))
+                setPadding(0, dp(6), 0, 0)
             })
         })
-        // 상태 칩 (피그마 Chip/State: #EEF1F5 · h24 · r999 · 12 Bold #525C6E)
-        addView(TextView(this@GuardianHomeActivity).apply {
-            text = when {
-                e.done -> "확인"
-                e.stopped -> "차단"
-                e.risk == "HIGH" -> "위험"
-                e.risk == "MEDIUM" -> "주의"
-                else -> "안내"
-            }
+        if (chev) addView(ImageView(this@GuardianHomeActivity).apply {
+            setImageResource(R.drawable.ic_h2_chev)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+        }) else addView(TextView(this@GuardianHomeActivity).apply {
+            text = "연결됨"
             textSize = 12f
             gravity = Gravity.CENTER
             letterSpacing = -0.015f
             includeFontPadding = false
             typeface = Look.bold(this@GuardianHomeActivity)
-            setTextColor(Look.color(Look.INK_SOFT))
-            background = Look.pill(this@GuardianHomeActivity, Look.LINE_SOFT, 999)
-            setPadding(dp(10), 0, dp(10), 0)
+            setTextColor(Look.color(Look.MINT))
+            background = Look.pill(this@GuardianHomeActivity, Look.MINT_TINT, 12)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
-            ).apply { rightMargin = dp(1) }
-        })
-        addView(ImageView(this@GuardianHomeActivity).apply {
-            setImageResource(R.drawable.ic_home_chevron)
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-        })
-    }
-
-    private fun divider() = View(this).apply {
-        setBackgroundColor(Look.color(Look.LINE))
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 1
-        )
-    }
-
-    /** 기록 한 줄 → 상세. 보호자 기록 화면(EventListActivity)과 동일한 화면 */
-    private fun open(e: Family.Event) {
-        startActivity(
-            Intent(this, EventDetailActivity::class.java)
-                .putExtra("id", e.id)
-                .putExtra("risk", e.risk)
-                .putExtra("type", e.typeLabel)
-                .putExtra("host", e.host)
-                .putExtra("reason", e.reason)
-                .putExtra("who", e.who)
-                .putExtra("blocked", e.stopped)
-                .putExtra("done", e.done)
-                .putExtra("atMs", e.at?.time ?: 0L)
-                .putExtra("repeat", lastEvents.count { it.host.isNotEmpty() && it.host == e.host })
-        )
-    }
-
-    /**
-     * 유형별 막대 — 오늘 무엇이 몇 번이었나 (spec.md 5 · 위험 유형별 횟수).
-     * DS 카드: #F5F7FA · r16 · 안쪽 여백 20.
-     */
-    private fun kinds(today: List<Family.Event>, yesterday: List<Family.Event>) =
-        Home.card(this).apply {
-            addView(LinearLayout(this@GuardianHomeActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    text = "유형별 위험 감지"
-                    textSize = 15f
-                    letterSpacing = -0.015f
-                    includeFontPadding = false
-                    typeface = Look.bold(this@GuardianHomeActivity)
-                    setTextColor(Look.color(Look.INK))
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                    )
-                })
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    text = "오늘 합계 ${today.size}건"
-                    textSize = 12f
-                    letterSpacing = -0.015f
-                    includeFontPadding = false
-                    setTextColor(Look.color(Look.INK_MUTED))
-                    setPadding(0, 0, dp(8), 0)
-                })
-                addView(TextView(this@GuardianHomeActivity).apply {
-                    val all = today.all { it.stopped || it.done }
-                    text = if (today.isEmpty()) "기록 없음" else if (all) "모두 경고함" else "확인 필요"
-                    textSize = 12f
-                    gravity = Gravity.CENTER
-                    letterSpacing = -0.015f
-                    includeFontPadding = false
-                    typeface = Look.bold(this@GuardianHomeActivity)
-                    setTextColor(Look.color(Look.INK_SOFT))
-                    background = Look.pill(this@GuardianHomeActivity, Look.LINE_SOFT, 999)
-                    setPadding(dp(10), dp(4), dp(10), dp(4))
-                })
-            })
-
-            addView(TextView(this@GuardianHomeActivity).apply {
-                val diff = today.size - yesterday.size
-                text = when {
-                    yesterday.isEmpty() && today.isEmpty() -> "어제도 오늘도 조용했어요"
-                    diff < 0 -> "어제 ${yesterday.size}건보다 ${-diff}건 줄었어요"
-                    diff > 0 -> "어제 ${yesterday.size}건보다 ${diff}건 늘었어요"
-                    else -> "어제와 같은 ${today.size}건이에요"
-                }
-                textSize = 13f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                setTextColor(Look.color(Look.INK_MUTED))
-                setPadding(0, dp(6), 0, 0)
-            })
-
-            // spec.md 5 · 위험 유형별 횟수 — 1. 위험 검색 2. 악성 도메인 3. APK 설치
-            addView(chart(Family.KINDS.map { k -> today.count { it.typeLabel == k } }))
-            addView(LinearLayout(this@GuardianHomeActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(10), 0, 0)
-                Family.KINDS.forEach { name ->
-                    addView(TextView(this@GuardianHomeActivity).apply {
-                        text = name
-                        textSize = 12f
-                        gravity = Gravity.CENTER
-                        letterSpacing = -0.015f
-                        includeFontPadding = false
-                        setTextColor(Look.color(Look.INK_SOFT))
-                        layoutParams = LinearLayout.LayoutParams(
-                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
-                        )
-                    })
-                }
-            })
-        }
-
-    /**
-     * 막대 셋 + 점선 평균선.
-     *
-     * 최댓값 = 50, 나머지는 그 비율로 축소. 점선은 세 값의 평균 높이.
-     * 막대 색은 유형별 색(위험 검색=주황 · 악성 도메인=주황 · APK 설치=빨강) —
-     * 설치 유도 빨강·링크 주황이라는 기록 목록 규칙과 동일.
-     */
-    private fun chart(values: List<Int>) = FrameLayout(this).apply {
-        val colors = listOf(Look.BAR_LINK, Look.BAR_LINK, Look.BAR_APK)
-        val top = values.max().coerceAtLeast(1)
-        val full = 50f
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(66)
-        ).apply { topMargin = dp(14) }
-
-        addView(LinearLayout(this@GuardianHomeActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
             )
-            values.forEachIndexed { i, v ->
-                addView(LinearLayout(this@GuardianHomeActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
-                    )
-                    addView(TextView(this@GuardianHomeActivity).apply {
-                        text = "${v}회"
-                        textSize = 11f
-                        gravity = Gravity.CENTER
-                        letterSpacing = -0.01f
-                        includeFontPadding = false
-                        typeface = Look.bold(this@GuardianHomeActivity)
-                        setTextColor(Look.color(if (v == 0) Look.INK_MUTED else Look.INK))
-                        setPadding(0, 0, 0, dp(4))
-                    })
-                    if (v > 0) addView(View(this@GuardianHomeActivity).apply {
-                        background = Look.pill(this@GuardianHomeActivity, colors[i], 4)
-                        layoutParams = LinearLayout.LayoutParams(
-                            dp(44), dp(full * v / top)
-                        )
-                    })
-                })
-            }
         })
-
-        // 평균선 — 1px 점선(4,4) #8E97A6. 오른쪽 끝에 '평균' 표기
-        val avg = values.sum().toFloat() / values.size
-        addView(Dash(this@GuardianHomeActivity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, dp(2), Gravity.BOTTOM
-            ).apply {
-                bottomMargin = dp(full * avg / top)
-                rightMargin = dp(30)
-            }
-        })
-        addView(TextView(this@GuardianHomeActivity).apply {
-            text = "평균"
-            textSize = 9f
-            includeFontPadding = false
-            setTextColor(Look.color(Look.INK_MUTED))
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.END
-            ).apply {
-                // 값이 전부 0이면 평균선이 맨 아래 → 글자 아래쪽 잘림 — 0 아래로 내려가지 않게 고정
-                bottomMargin = (dp(full * avg / top) - dp(5)).coerceAtLeast(0)
-            }
-        })
-    }
-
-    /** 가로 점선 한 줄. 안드로이드에 점선 View 없음 → 직접 그리기 */
-    private class Dash(ctx: Context) : View(ctx) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Look.color(Look.INK_MUTED)
-            strokeWidth = Look.dp(ctx, 1).toFloat()
-            pathEffect = DashPathEffect(
-                floatArrayOf(Look.dp(ctx, 4).toFloat(), Look.dp(ctx, 4).toFloat()), 0f
-            )
-        }
-
-        init {
-            // 점선을 하드웨어 캔버스에서 무시하는 기기 존재 → 이 View만 소프트웨어 렌더링
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val y = height / 2f
-            canvas.drawLine(0f, y, width.toFloat(), y, paint)
-        }
     }
 
     /** 직접 발신 없음 — 전화 앱 열기만 */
@@ -667,6 +515,4 @@ class GuardianHomeActivity : Activity() {
     }
 
     private fun dp(v: Int) = Look.dp(this, v)
-
-    private fun dp(v: Float) = Look.dp(this, v)
 }

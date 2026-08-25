@@ -23,14 +23,15 @@ import android.widget.TextView
  */
 object Home {
 
-    val TABS_GUARDIAN = listOf("홈", "알림", "내 정보")
-    val TABS_SENIOR = listOf("홈", "내 정보")
+    val TABS_GUARDIAN = listOf("홈", "알림", "안심요약", "내 정보")
+    val TABS_SENIOR = listOf("홈", "보호기록", "내 정보")
 
     /** 탭 이름 → 피그마 Nav/Icon. 이름이 곧 자리 → 표 형태 */
     private fun icon(name: String) = when (name) {
         "홈" -> R.drawable.ic_tab_home
         "알림" -> R.drawable.ic_tab_bell
-        "안심 요약" -> R.drawable.ic_tab_chart
+        "안심요약" -> R.drawable.ic_tab_chart
+        "보호기록" -> R.drawable.ic_tab_shield
         else -> R.drawable.ic_tab_person
     }
 
@@ -111,19 +112,25 @@ object Home {
         layoutParams = LinearLayout.LayoutParams(Look.dp(a, size), Look.dp(a, size))
     }
 
-    /** 워드마크 "GuADian" — Gu·ian은 잉크, AD는 초록(#17876B). 피그마 H2: 20 SemiBold */
-    fun wordmark(a: Activity, sp: Float = 20f) = TextView(a).apply {
+    /**
+     * 워드마크 "GuADian".
+     *
+     * 기본은 Gu·ian은 잉크, AD만 초록(#17876B)으로 갈라 적는 모양이다.
+     * 피그마 v2의 홈(H1·H2·E01·E02)은 글자 전체를 한 색(#1F63E0)으로 쓰므로
+     * 그럴 때는 [tint]를 넘긴다.
+     */
+    fun wordmark(a: Activity, sp: Float = 20f, tint: String? = null) = TextView(a).apply {
         val s = SpannableString("GuADian")
         s.setSpan(
-            ForegroundColorSpan(Look.color(Look.INK)), 0, 2,
+            ForegroundColorSpan(Look.color(tint ?: Look.INK)), 0, 2,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         s.setSpan(
-            ForegroundColorSpan(Look.color("#17876B")), 2, 4,
+            ForegroundColorSpan(Look.color(tint ?: "#17876B")), 2, 4,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         s.setSpan(
-            ForegroundColorSpan(Look.color(Look.INK)), 4, 7,
+            ForegroundColorSpan(Look.color(tint ?: Look.INK)), 4, 7,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         text = s

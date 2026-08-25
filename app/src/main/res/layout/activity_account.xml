@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  01 · 안심폰 시작하기 / 계정 만들기 (피그마 1084:45).
-  피그마 값: 앱바 뒤로 44 x=7 · 제목 20 Bold x=52 y=62 · 큰 제목 24 Bold y=124 ·
-  라벨 14 Bold #525C6E · 입력칸 60 · r12 · 흰 바탕 · 테두리 1.8 #DFE3EA · 글자 18 Medium ·
-  동의 줄(체크 24 + 14.5) · 안내 상자 #F5F7FA r14 · 안쪽 20 · 14.5/150% ·
-  CTA 56 y=700 · 그 아래 13 #8E97A6 가운데.
-  세로 간격(28·34·8·28·32)만 반영, CTA는 바닥 고정
+  01 · 안심폰 시작하기 / 계정 만들기 (피그마 v2 · 1035:46).
+  피그마 값: 앱바 뒤로 44 x=7 · 제목 20 Bold x=52 · 큰 제목 24 Bold/32 ·
+  라벨 「휴대폰 번호」 14 Bold #525C6E · 입력칸 60 · **#F5F7FA 채움 r14 · 안쪽 20 · 글자 18 Bold** ·
+  동의 줄(체크 22 + 14.5 Regular #525C6E) · CTA 56.
+  세로 간격(28·34·10·28)만 반영, CTA는 바닥 고정(Insets가 34 하한 보장).
+  시안에 없으나 앱에 남긴 것: CTA 아래 "시연용" 안내 — 인증 문자를 실제로 보내지 않으므로
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -61,16 +61,16 @@
                 android:layout_marginTop="34dp"
                 android:text="휴대폰 번호" />
 
-            <!-- 입력칸. 바탕·테두리(흰 바탕 · 1.8 #DFE3EA · r12): AccountActivity에서 그리기 -->
+            <!-- 입력칸 (시안 1358:5 Field/Phone): #F5F7FA 채움 · r14 · 안쪽 20 · 테두리 없음 -->
             <LinearLayout
                 android:id="@+id/box_phone"
                 android:layout_width="match_parent"
                 android:layout_height="60dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp">
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp">
 
                 <EditText
                     android:id="@+id/input_phone"
@@ -78,7 +78,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:background="@null"
-                    android:fontFamily="@font/noto_sans_kr_medium"
+                    android:fontFamily="@font/noto"
                     android:gravity="center_vertical"
                     android:hint="010 0000 0000"
                     android:importantForAutofill="no"
@@ -87,7 +87,8 @@
                     android:letterSpacing="-0.015"
                     android:textColor="@color/ink"
                     android:textColorHint="@color/ink_muted"
-                    android:textSize="18sp" />
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
 
                 <!-- 번호 열 자리 초과 시 나타나는 체크 (앱 동작 · 피그마에는 없음) -->
                 <TextView
@@ -115,8 +116,8 @@
 
                 <TextView
                     android:id="@+id/check_agree"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_marginEnd="10dp"
                     android:background="@drawable/ic_p0_check" />
 
@@ -132,27 +133,26 @@
                     android:textSize="14.5sp" />
             </LinearLayout>
 
-            <!-- 안내 상자 #F5F7FA (피그마 r14 · DS 카드 r16 사용) · 안쪽 20 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="32dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical"
-                android:padding="20dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="-0.015"
-                    android:lineHeight="22sp"
-                    android:text="번호는 본인 확인에만 사용하고,\n광고 발송에는 절대 쓰지 않아요."
-                    android:textColor="@color/ink_soft"
-                    android:textSize="14.5sp" />
-            </LinearLayout>
         </LinearLayout>
     </ScrollView>
+
+    <!--
+      CTA **위** 안내 자리 (시안 01-2와 같은 위치). 평소에는 비어 있어 CTA 높이가
+      00·02와 같고, 번호·동의가 빠졌을 때만 AccountActivity가 문장을 채운다.
+      "시연용" 상설 문구는 뺐다 — 그 한 줄 때문에 이 화면만 CTA가 위로 밀렸다
+    -->
+    <TextView
+        android:id="@+id/text_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:letterSpacing="-0.015"
+        android:lineHeight="18sp"
+        android:textColor="@color/ink_muted"
+        android:textSize="13sp" />
 
     <Button
         android:id="@+id/btn_next"
@@ -162,23 +162,4 @@
         android:layout_marginEnd="24dp"
         android:text="인증번호 받고 시작하기" />
 
-    <!--
-      CTA 아래 13 #8E97A6 가운데 (피그마 01 자리). 문구는 앱 것 유지 — 피그마의
-      "계정 없이 먼저 보호만 시작할 수도 있어요"는 앱에 없는 경로. 이 줄은 AccountActivity가
-      번호·동의 누락 시 안내 문장으로 교체하는 자리
-    -->
-    <TextView
-        android:id="@+id/text_note"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="16dp"
-        android:layout_marginEnd="24dp"
-        android:gravity="center"
-        android:includeFontPadding="false"
-        android:letterSpacing="-0.015"
-        android:lineHeight="18sp"
-        android:text="지금은 인증 문자를 보내지 않습니다 (시연용 화면)"
-        android:textColor="@color/ink_muted"
-        android:textSize="13sp" />
 </LinearLayout>

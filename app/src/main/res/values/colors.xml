@@ -15,7 +15,8 @@
 
     <!-- 상태색 (의미 고정) -->
     <color name="brand_blue">#2E7DFF</color>    <!-- 파랑 · 정보 · 광고 탐지 · 확인 · 완료 -->
-    <color name="brand_green">#17876B</color>   <!-- 로고 꺾쇠 · 워드마크 'AD' -->
+    <color name="brand_green">#17876B</color>
+    <color name="wordmark_ink">#0A1A33</color>  <!-- 워드마크 Gu·ian (피그마 00 · 1055:10) -->   <!-- 로고 꺾쇠 · 워드마크 'AD' -->
     <color name="shield_blue">#1D4FD8</color>   <!-- 로고 방패 -->
 
     <!-- 바탕과 글자 -->

@@ -2,6 +2,7 @@ package com.flyai.adalert
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -23,13 +24,18 @@ import android.widget.TextView
  */
 class IntroActivity : Activity() {
 
+    private companion object {
+        /** 줄 사이 틈 — 위 [row] 설명 참고 (시안의 20이 아니다) */
+        const val ROW_GAP = 17
+    }
+
     private class Feature(val icon: Int, val title: String, val desc: String)
 
     // 문구·아이콘은 피그마 00 그대로 (타일 40 r12 #E8F0FF 안의 파란 선 아이콘)
     private val features = listOf(
         Feature(R.drawable.ic_p0_eye, "위험 광고 자동 감지", "화면 속 광고를 먼저 찾아 표시해요"),
         Feature(R.drawable.ic_p0_shield_check, "이동 전 한 번 더 확인", "위험한 곳으로 가기 전에 막아요"),
-        Feature(R.drawable.ic_p0_bell, "가족에게 즉시 알림", "필요할 때 자녀에게 바로 연결돼요"),
+        Feature(R.drawable.ic_p0_bell, "가족에게 즉시 알림", "필요할 때 가족에게 바로 연결돼요"),
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,11 +55,14 @@ class IntroActivity : Activity() {
             val target = when (screen) {
                 "intro" -> null
                 "account" -> AccountActivity::class.java
+                "name" -> NameActivity::class.java
                 "role" -> RoleActivity::class.java
                 "p01" -> SetupActivity::class.java
+                "p02" -> PolicyActivity::class.java
                 "p03" -> NotifyActivity::class.java
                 "p04" -> ShareActivity::class.java
                 "p05" -> InviteActivity::class.java
+                "p06" -> LinkedActivity::class.java
                 "s01" -> SeniorSetupActivity::class.java
                 "s02" -> ConsentActivity::class.java
                 "s03" -> PermissionActivity::class.java
@@ -64,11 +73,15 @@ class IntroActivity : Activity() {
                 "me" -> MeActivity::class.java
                 "login" -> LoginActivity::class.java
                 "profile" -> ProfileActivity::class.java
+                "events" -> EventListActivity::class.java
+                "family" -> FamilySettingsActivity::class.java
                 "report" -> ReportActivity::class.java
+                "reportlist" -> ReportListActivity::class.java
                 "reportdetail" -> ReportDetailActivity::class.java
                 "helpsend" -> HelpSendActivity::class.java
                 "result" -> ProtectResultActivity::class.java
                 "alerts" -> AlertSettingsActivity::class.java
+                "allow" -> AllowListActivity::class.java
                 else -> null
             }
             // **자기 자신 finish 금지.** 끝내면 그 화면 하나만 남은 앱 → 뒤로가기 = 종료,
@@ -125,13 +138,20 @@ class IntroActivity : Activity() {
      * 기능 한 줄 (피그마 00 카드 안): 아이콘 타일 40 · 오른쪽 12 · 제목 16 Bold/130% ·
      * 설명 13.5/140% #525C6E. 줄 사이 20 — 카드 자체가 #F5F7FA 바탕이라 줄 테두리 없음.
      */
+    /**
+     * 시안은 아이콘끼리 60 간격(1035:24 → 1035:30 → 1035:36)이고 카드는 204다.
+     * 그런데 글 덩어리(제목 16 + 설명 13.5)가 아이콘 40보다 약 3 높아서
+     * 줄 높이가 43이 된다 — 여기에 20을 그대로 더하면 간격이 63이다(실측).
+     * 글꼴의 자연 행높이는 lineHeight로 줄여지지 않아, 대신 틈을 줄여 60을 맞춘다.
+     * 이 값이면 카드 높이도 시안과 같은 204가 된다
+     */
     private fun row(f: Feature, last: Boolean) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = if (last) 0 else dp(20) }
+        ).apply { bottomMargin = if (last) 0 else dp(ROW_GAP) }
 
         addView(ImageView(this@IntroActivity).apply {
             setImageResource(f.icon)
@@ -139,6 +159,9 @@ class IntroActivity : Activity() {
                 .apply { rightMargin = dp(12) }
         })
 
+        // 시안 1035:28/29 — 제목 16/1.3 · 설명 13.5/1.4, 둘을 합치면 딱 40으로
+        // 아이콘 높이와 같다. 행간을 잡지 않으면 글 덩어리가 아이콘보다 높아져
+        // 줄 간격이 60이 아니라 66으로 벌어졌다(실측)
         addView(LinearLayout(this@IntroActivity).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@IntroActivity).apply {
@@ -148,6 +171,7 @@ class IntroActivity : Activity() {
                 includeFontPadding = false
                 typeface = Look.bold(this@IntroActivity)
                 setTextColor(Look.color(Look.INK))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(21f)
             })
             addView(TextView(this@IntroActivity).apply {
                 text = f.desc
@@ -155,10 +179,15 @@ class IntroActivity : Activity() {
                 letterSpacing = -0.015f
                 includeFontPadding = false
                 setTextColor(Look.color(Look.INK_SOFT))
-                setPadding(0, dp(3), 0, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lineHeight = sp(19f)
+                else setPadding(0, dp(3), 0, 0)
             })
         })
     }
 
     private fun dp(v: Int) = Look.dp(this, v)
+
+    private fun sp(v: Float) = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics
+    ).toInt()
 }

@@ -32,4 +32,5 @@ dependencies {
     implementation 'com.google.firebase:firebase-firestore'   // 프로필 · 위험 기록(실시간)
     implementation 'com.google.firebase:firebase-messaging'   // 보호자 폰 알림 (다음 단계)
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'  // 검색결과 위험도·레이어2
+    implementation 'com.google.zxing:core:3.5.3'              // P05 연결 코드 QR (순수 자바 · 그리기는 앱이 직접)
 }

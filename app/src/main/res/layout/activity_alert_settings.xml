@@ -30,7 +30,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
             android:layout_marginStart="52dp"
-            android:text="알림과 허용 목록" />
+            android:text="알림 범위와 보호" />
     </FrameLayout>
 
     <!-- 앱바 아래 19에서 섹션 라벨 시작 (시안 y=116) -->
@@ -56,5 +56,5 @@
         android:layout_marginStart="24dp"
         android:layout_marginTop="12dp"
         android:layout_marginEnd="24dp"
-        android:text="알림 설정 저장" />
+        android:text="보호 설정 저장" />
 </LinearLayout>

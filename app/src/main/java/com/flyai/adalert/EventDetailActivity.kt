@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -13,24 +14,33 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 위험 이벤트 상세 (시안 08G).
+ * 위험 이벤트 상세 (피그마 v2 · 08G · 1039:65).
  *
- * 목록이 "무슨 일이 있었나"라면 여기는 **진행 순서**. 광고 클릭부터 차단까지 시간 순 나열 —
- * 보호자가 어르신에게 설명할 때 필요한 것은 결론보다 과정.
+ * 목록이 "무슨 일이 있었나"라면 여기는 **진행 과정**이다. 광고를 누른 순간부터 되돌린 순간까지
+ * 시간 순으로 늘어놓는다 — 보호자가 어르신에게 설명할 때 필요한 것은 결론보다 과정이다.
  *
- * ## 과정 일부는 빈 상태
- * 기록은 한 줄(등급·유형·사이트·이유·시각)뿐 → 단계별 시각 기재 불가.
- * 확실한 것만 채우고 나머지는 **빈 동그라미**. 시안처럼 모든 줄에 그럴듯한 시각을 넣으면
- * 기록에 없는 것을 있는 것처럼 보이게 하는 문제.
+ * ## 과정 일부는 시각이 비어 있다
+ * 기록은 한 줄(등급·유형·사이트·이유·시각)뿐이라 단계마다 시각을 적을 수 없다.
+ * 확실한 것만 채우고 나머지 시각은 비운다. 시안처럼 모든 줄에 그럴듯한 시각을 넣으면
+ * 기록에 없는 것을 있는 것처럼 보이게 만든다.
+ *
+ * ## 버튼이 시안보다 하나 많다
+ * 시안의 버튼은 「OO님께 바로 연락하기」 하나지만, 목록(07G)이 「확인 필요 / 확인 완료」로
+ * 나뉘므로 **확인 표시를 남길 자리**가 어디든 있어야 한다. 그 자리를 여기 둔다 —
+ * 기록을 다 읽은 사람만 확인을 누를 수 있어야 하니 목록보다 여기가 맞다.
  */
 class EventDetailActivity : Activity() {
 
     private val hhmm = SimpleDateFormat("a h:mm", Locale.KOREA)
 
     private companion object {
-        /** 주황 연한 바탕(#FFF1E0) 위의 글자 — 시안 08G·11G-2 값 */
-        const val WARN_CARD_INK = "#8A4A00"
-        /** 미발생 단계의 동그라미 — 타임라인 연결선과 같은 회색 (시안 08G) */
+        /** 시안 08G Card/EventHead — 등급마다 [바탕, 막대·알약, 글자] 한 벌 */
+        val HIGH = Triple(Look.DANGER_TINT, Look.DANGER, "#A11419")
+        val MEDIUM = Triple(Look.WARN_TINT, Look.WARN, "#8A4A00")
+        val LOW = Triple(Look.MINT_TINT, Look.MINT, Look.MINT)
+
+        /** 발생 과정의 점과 선 (시안 08G: 점 10 · 선 2px #E6E9EE) */
+        const val DOT = 10
         const val STEP_IDLE = "#D7DBE2"
     }
 
@@ -52,162 +62,362 @@ class EventDetailActivity : Activity() {
 
         val at = if (atMs > 0) Date(atMs) else null
         val time = at?.let { hhmm.format(it) } ?: "방금"
-        val tone = Look.tone(risk)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
         // 시안(08G): 감지 시각은 요약 카드 안. 제목 아래 줄은 도움말·오류 시에만 표시.
         val when_ = findViewById<TextView>(R.id.text_when)
         findViewById<ImageView>(R.id.btn_info).setOnClickListener {
             when_.text = "판정은 광고가 데려간 페이지를 읽고 내린 것입니다. ($time)"
-            when_.visibility = android.view.View.VISIBLE
+            when_.visibility = View.VISIBLE
         }
 
         val body = findViewById<LinearLayout>(R.id.body)
 
-        // ── 무엇이 위험했나 ──────────────────────────────────────────────────
-        body.addView(alertCard(tone, risk, type, host, at, time, blocked))
+        body.addView(headCard(risk, type, host, at, time, done))
 
-        // ── 무슨 일이 있었나요 (시안 08G의 타임라인) ──────────────────────────
-        body.addView(Row.day(this, "무슨 일이 있었나요"))
-        // 동그라미 색 = 단계의 성격 — 위험 단계는 등급 색, 차단으로 끝난 단계는 파랑(완료)
-        val steps = mutableListOf(
-            Row.line(
-                this, tone.tint, tone.line, "",
-                "광고를 눌렀어요", "화면에서 광고로 표시된 자리를 눌렀습니다"
-            ),
-            Row.line(
-                this, tone.tint, tone.line, "",
-                if (blocked) "이동을 막았어요" else "외부 사이트로 이동",
-                host.ifEmpty { "주소를 확인하지 못함" },
-                time = at?.let { SimpleDateFormat("HH:mm", Locale.KOREA).format(it) } ?: ""
-            ),
-            Row.line(
-                this,
-                if (blocked) Look.MINT_TINT else tone.tint,
-                if (blocked) Look.MINT else tone.line,
-                "",
-                if (blocked) "설치·이동 중단" else "위험 확인",
-                reason.ifEmpty { "확인 결과에 따라 안내했습니다" }
-            ),
-        )
-        if (!blocked) steps.add(
-            Row.line(
-                this, Look.FIELD, STEP_IDLE, "",
-                "이후 행동", "여기까지가 지금 남는 기록입니다", dim = true
-            )
-        )
-        Row.endLine(steps.last())
-        // 카드 안쪽: 가로 20 · 위 22 (아래 여백 20은 마지막 단계 소유)
-        body.addView(Row.card(this).apply {
-            setPadding(dp(20), dp(22), dp(20), 0)
-            steps.forEach { addView(it) }
-        })
+        // ── 발생 과정 ────────────────────────────────────────────────────────
+        body.addView(label("발생 과정", 22))
+        body.addView(timeline(host, reason, time, blocked))
+
+        // ── 사이트 확인 결과 ─────────────────────────────────────────────────
+        body.addView(label("사이트 확인 결과", 22))
+        body.addView(verifyCard(risk, host, reason))
 
         // ── 반복 위험 사이트 ─────────────────────────────────────────────────
-        if (repeat >= 2 && host.isNotEmpty()) body.addView(repeatBox(host, repeat))
+        if (repeat >= 2 && host.isNotEmpty()) {
+            body.addView(label("반복해서 위험이 발생한 출처", 22, MEDIUM.third))
+            body.addView(repeatCard(host, repeat))
+        }
+
+        // 시안 1384:34 — 버튼 위 회색 한 줄
+        body.addView(TextView(this).apply {
+            text = if (blocked) "휴대폰에서는 이미 처리됐고, 보호자 확인만 남았어요"
+            else "휴대폰에서 안내만 했어요. 필요하면 직접 연락해 주세요"
+            textSize = 12.5f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(Look.color(Look.INK_MUTED))
+            setPadding(0, dp(22), 0, 0)
+        })
 
         // ── 아래 버튼 ────────────────────────────────────────────────────────
-        // 보호자 확인 표시 — 주간 리포트의 "보호 완료 / 확인 필요" 구분 기준 값 (spec.md 5)
+        // 시안의 Primary는 연락하기. 09G 도움 보내기로 간다(extra 묶음 그대로 전달)
         val btn = findViewById<Button>(R.id.btn_help)
         Look.mintShadow(btn)
-        btn.text = if (done) "확인 완료됨" else "확인 완료"
-        btn.isEnabled = !done
+        btn.text = "${who.ifEmpty { "가족" }}님께 바로 연락하기"
         btn.setOnClickListener {
-            btn.isEnabled = false
+            startActivity(Intent(this, HelpSendActivity::class.java).putExtras(intent))
+        }
+        if (who.isEmpty()) Family.profiles { all ->
+            val senior = all.firstOrNull { it.isSenior }?.name
+            if (senior != null) runOnUiThread { btn.text = "${senior}님께 바로 연락하기" }
+        }
+
+        val footer = btn.parent as LinearLayout
+        // 확인 표시 — 주간 리포트의 「보호 완료 / 확인 필요」 구분 기준 값 (spec.md 5)
+        footer.addView(Look.bigButton(this, if (done) "확인 완료됨" else "확인 완료", primary = false) {
             Family.markDone(id) { ok ->
                 runOnUiThread {
                     if (ok) finish() else {
-                        btn.isEnabled = true
                         when_.text = "확인 표시를 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요."
-                        when_.visibility = android.view.View.VISIBLE
+                        when_.visibility = View.VISIBLE
                     }
                 }
             }
-        }
-        // 09G 도움 보내기 — 받은 extra 묶음 그대로 전달 (유형으로 안내 문구 선택)
-        (btn.parent as LinearLayout).addView(Look.bigButton(this, "도움 보내기", primary = false) {
-            startActivity(Intent(this, HelpSendActivity::class.java).putExtras(intent))
         }.apply {
+            isEnabled = !done
             (layoutParams as LinearLayout.LayoutParams).setMargins(dp(24), dp(12), dp(24), 0)
         })
-        // 10G 보호 결과 — 같은 extra 묶음. 거기서 "확인 완료로 처리" 누르면 목록으로 복귀
-        (btn.parent as LinearLayout).addView(Look.bigButton(this, "보호 결과 보기", primary = false) {
+        // 10G 보호 결과 — 같은 extra 묶음
+        footer.addView(Look.bigButton(this, "보호 결과 보기", primary = false) {
             startActivity(Intent(this, ProtectResultActivity::class.java).putExtras(intent))
         }.apply {
             (layoutParams as LinearLayout.LayoutParams).setMargins(dp(24), dp(12), dp(24), 0)
         })
     }
 
+    private fun tone(risk: String) = when (risk) {
+        "HIGH" -> HIGH
+        "MEDIUM" -> MEDIUM
+        else -> LOW
+    }
+
+    /** 구역 이름 (시안: 14 Bold #525C6E · 카드까지 10) */
+    private fun label(text: String, top: Int, ink: String = Look.INK_SOFT) = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        letterSpacing = -0.015f
+        includeFontPadding = false
+        typeface = Look.bold(this@EventDetailActivity)
+        setTextColor(Look.color(ink))
+        setPadding(0, dp(top), 0, dp(10))
+    }
+
     /**
-     * 시안 08G 맨 위의 색 깔린 요약 상자.
-     * 값은 피그마 그대로 — 등급 연한 바탕 · 반경 16 · 안쪽 20 · 흰 알약(24 · r999 · 12 Bold)
-     * "중위험 · 되돌림" · 제목 17 Bold/132% · 시각 13.5. 글자는 전부 등급의 진한 색 한 가지.
-     *
-     * 판정 이유 문장은 여기 제외. 아래 타임라인의 마지막 단계에 그대로 존재,
-     * 시안도 이 상자에는 한 줄(무엇을 · 어디서)만.
+     * 맨 위 요약 카드 (시안 Card/EventHead 1384:3 — r16 · 왼쪽 4px 막대 · 안쪽 20).
+     * 왼쪽 알약은 보호자가 할 일(진한 바탕 · 흰 글자), 오른쪽 알약은 등급(흰 바탕).
+     * 글자는 모두 등급의 진한 색 한 가지다.
      */
-    private fun alertCard(
-        tone: Look.Tone, risk: String, type: String,
-        host: String, at: Date?, time: String, blocked: Boolean,
+    private fun headCard(
+        risk: String, type: String, host: String, at: Date?, time: String, done: Boolean,
     ) = LinearLayout(this).apply {
-        // 연한 바탕 위의 글자색. 주황 바탕은 시안 값 #8A4A00, 빨강·파랑은 DS의 진한 색
-        val ink = when (risk) {
-            "HIGH" -> Look.DANGER
-            "MEDIUM" -> WARN_CARD_INK
-            else -> Look.MINT
+        val (tint, edge, ink) = tone(risk)
+        orientation = LinearLayout.HORIZONTAL
+        background = Look.box(this@EventDetailActivity, tint, null, 16)
+        clipToOutline = true
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        addView(View(this@EventDetailActivity).apply {
+            setBackgroundColor(Look.color(edge))
+            layoutParams = LinearLayout.LayoutParams(dp(4), LinearLayout.LayoutParams.MATCH_PARENT)
+        })
+        addView(LinearLayout(this@EventDetailActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(20), dp(20), dp(20))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+
+            addView(LinearLayout(this@EventDetailActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(chip(
+                    if (done) "확인 완료" else "확인 필요", Look.ON_MINT, edge, 26, 12f
+                ).apply {
+                    (layoutParams as LinearLayout.LayoutParams).weight = 1f
+                    (layoutParams as LinearLayout.LayoutParams).width = 0
+                    gravity = Gravity.CENTER_VERTICAL
+                })
+                addView(chip(
+                    when (risk) {
+                        "HIGH" -> "위험"
+                        "MEDIUM" -> "주의"
+                        else -> "안전"
+                    }, ink, Look.ON_MINT, 24, 11.5f
+                ))
+            })
+            addView(TextView(this@EventDetailActivity).apply {
+                text = type.ifEmpty { "위험한 페이지" }
+                textSize = 20f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                setLineSpacing(dp(6).toFloat(), 1f)
+                typeface = Look.bold(this@EventDetailActivity)
+                setTextColor(Look.color(ink))
+                setPadding(0, dp(12), 0, 0)
+            })
+            addView(TextView(this@EventDetailActivity).apply {
+                text = host.ifEmpty { "주소를 확인하지 못함" }
+                textSize = 13.5f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(Look.color(ink))
+                setPadding(0, dp(7), 0, 0)
+            })
+            addView(TextView(this@EventDetailActivity).apply {
+                // "오늘 오후 2:18 · 3분 전" — 시안과 같은 꼴. 경과 시간은 시각에서 계산
+                text = buildString {
+                    append(dayWord(at)); append(time)
+                    ago(at)?.let { append(" · "); append(it) }
+                }
+                textSize = 12.5f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                setTextColor(Look.color(ink))
+                setPadding(0, dp(7), 0, 0)
+            })
+        })
+    }
+
+    /**
+     * 발생 과정 (시안 Card/Timeline 1384:13 — 점 10 · 선 2px · 제목 15.5 Bold + 오른쪽 시각 12.5 ·
+     * 설명 13.5). 마지막 점만 파랑(끝났다는 뜻), 앞의 점은 회색.
+     */
+    private fun timeline(host: String, reason: String, time: String, blocked: Boolean) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Look.box(this@EventDetailActivity, Look.CARD, null, 16)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+
+            val steps = listOf(
+                Triple("위험 광고 누름", "화면에서 광고로 표시된 자리를 눌렀어요", ""),
+                Triple(
+                    if (blocked) "이동을 막았어요" else "외부 사이트로 이동",
+                    host.ifEmpty { "주소를 확인하지 못함" }, time
+                ),
+                Triple(
+                    if (blocked) "되돌아왔어요" else "위험을 알렸어요",
+                    reason.ifEmpty { "확인 결과에 따라 안내했어요" }, ""
+                ),
+            )
+            steps.forEachIndexed { i, (title, desc, at) ->
+                addView(step(title, desc, at, i == steps.lastIndex))
+            }
         }
+
+    /** 과정 한 걸음 — 왼쪽에 점과 선, 오른쪽에 글 두 줄 */
+    private fun step(title: String, desc: String, at: String, last: Boolean) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+
+            addView(LinearLayout(this@EventDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.MATCH_PARENT)
+                addView(View(this@EventDetailActivity).apply {
+                    background = Look.dot(if (last) Look.MINT else STEP_IDLE)
+                    layoutParams = LinearLayout.LayoutParams(dp(DOT), dp(DOT))
+                        .apply { topMargin = dp(6) }
+                })
+                if (!last) addView(View(this@EventDetailActivity).apply {
+                    setBackgroundColor(Look.color(Look.LINE))
+                    layoutParams = LinearLayout.LayoutParams(dp(2), 0, 1f)
+                        .apply { topMargin = dp(2) }
+                })
+            })
+
+            addView(LinearLayout(this@EventDetailActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), 0, 0, dp(if (last) 0 else 20))
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+                addView(LinearLayout(this@EventDetailActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(this@EventDetailActivity).apply {
+                        text = title
+                        textSize = 15.5f
+                        letterSpacing = -0.015f
+                        includeFontPadding = false
+                        typeface = Look.bold(this@EventDetailActivity)
+                        setTextColor(Look.color(Look.INK))
+                        layoutParams = LinearLayout.LayoutParams(
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                        )
+                    })
+                    if (at.isNotEmpty()) addView(TextView(this@EventDetailActivity).apply {
+                        text = at
+                        textSize = 12.5f
+                        letterSpacing = -0.015f
+                        includeFontPadding = false
+                        setTextColor(Look.color(Look.INK_SOFT))
+                    })
+                })
+                addView(TextView(this@EventDetailActivity).apply {
+                    text = desc
+                    textSize = 13.5f
+                    letterSpacing = -0.015f
+                    includeFontPadding = false
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                    setTextColor(Look.color(Look.INK_SOFT))
+                    setPadding(0, dp(4), 0, 0)
+                })
+            })
+        }
+
+    /**
+     * 사이트 확인 결과 (시안 Card/SiteVerify 1384:29).
+     * 알약은 판정 등급을 그대로 말한다 — 시안의 「공식 확인」은 저위험일 때의 한 모습이다.
+     */
+    private fun verifyCard(risk: String, host: String, reason: String) = LinearLayout(this).apply {
+        val (_, _, ink) = tone(risk)
         orientation = LinearLayout.VERTICAL
-        background = Look.box(this@EventDetailActivity, tone.tint, null, 16)
+        background = Look.box(this@EventDetailActivity, Look.CARD, null, 16)
         setPadding(dp(20), dp(20), dp(20), dp(20))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(22) }
+        )
 
-        addView(TextView(this@EventDetailActivity).apply {
-            val grade = when (risk) {
-                "HIGH" -> "고위험"
-                "MEDIUM" -> "중위험"
-                else -> "저위험"
-            }
-            text = "$grade · ${if (blocked) "차단됨" else "안내함"}"
-            textSize = 12f
-            letterSpacing = -0.015f
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            typeface = Look.bold(this@EventDetailActivity)
-            setTextColor(Look.color(ink))
-            background = Look.pill(this@EventDetailActivity, Look.BG, 999)
-            setPadding(dp(10), 0, dp(10), 0)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
-            )
+        addView(LinearLayout(this@EventDetailActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@EventDetailActivity).apply {
+                text = host.ifEmpty { "주소를 확인하지 못함" }
+                textSize = 15.5f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                typeface = Look.bold(this@EventDetailActivity)
+                setTextColor(Look.color(Look.INK))
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+            })
+            addView(chip(
+                when (risk) {
+                    "HIGH" -> "위험 확인"
+                    "MEDIUM" -> "확인 필요"
+                    else -> "공식 확인"
+                },
+                ink,
+                when (risk) {
+                    "HIGH" -> Look.DANGER_TINT
+                    "MEDIUM" -> Look.WARN_TINT
+                    else -> Look.MINT_TINT
+                }, 24, 11.5f
+            ))
         })
-
         addView(TextView(this@EventDetailActivity).apply {
-            text = "${host.ifEmpty { "주소를 확인하지 못함" }} · ${type.ifEmpty { "위험한 페이지" }}"
-            textSize = 17f
+            text = reason.ifEmpty { "판정 근거를 남기지 못했어요" }
+            textSize = 13f
             letterSpacing = -0.015f
-            setLineSpacing(0f, 1.32f)
             includeFontPadding = false
-            typeface = Look.bold(this@EventDetailActivity)
-            setTextColor(Look.color(ink))
-            setPadding(0, dp(10), 0, 0)
-        })
-        addView(TextView(this@EventDetailActivity).apply {
-            // "오늘 10:30 · 3분 전" — 시안과 같은 꼴. 경과 시간은 시각에서 계산
-            text = buildString {
-                append(dayWord(at)); append(time)
-                ago(at)?.let { append(" · "); append(it) }
-            }
-            textSize = 13.5f
-            letterSpacing = -0.015f
-            setLineSpacing(0f, 1.4f)
-            includeFontPadding = false
-            setTextColor(Look.color(ink))
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Look.color(Look.INK_SOFT))
             setPadding(0, dp(10), 0, 0)
         })
     }
+
+    /** 반복 위험 사이트 — #FFF1E0 카드에 15.5 Bold 한 줄 (시안 11G-2 꼴) */
+    private fun repeatCard(host: String, count: Int) = TextView(this).apply {
+        text = "$host · ${count}회 방문"
+        textSize = 15.5f
+        letterSpacing = -0.015f
+        includeFontPadding = false
+        typeface = Look.bold(this@EventDetailActivity)
+        setTextColor(Look.color(MEDIUM.third))
+        background = Look.box(this@EventDetailActivity, Look.WARN_TINT, null, 16)
+        setPadding(dp(20), dp(18), dp(20), dp(18))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    /** 알약 하나 (시안 Chip/State — r6 · 안쪽 가로 10) */
+    private fun chip(text: String, ink: String, tint: String, height: Int, size: Float) =
+        TextView(this).apply {
+            this.text = text
+            textSize = size
+            gravity = Gravity.CENTER
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            typeface = Look.bold(this@EventDetailActivity)
+            setTextColor(Look.color(ink))
+            background = Look.pill(this@EventDetailActivity, tint, 6)
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(height)
+            )
+        }
 
     /** "3분 전" · "2시간 전" · "3일 전". 시각 없으면 null */
     private fun ago(at: Date?): String? {
@@ -219,47 +429,6 @@ class EventDetailActivity : Activity() {
             m < 60 * 24 -> "${m / 60}시간 전"
             else -> "${m / (60 * 24)}일 전"
         }
-    }
-
-    /**
-     * 반복 위험 사이트 — 시안 11G-2 '반복해서 위험이 발생한 출처' 꼴:
-     * 경고 아이콘 + 16 Bold 라벨, 그 아래 #FFF1E0 카드(r16 · 20/18)에 15.5 Bold 한 줄.
-     */
-    private fun repeatBox(host: String, count: Int) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-
-        addView(LinearLayout(this@EventDetailActivity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(9))
-            addView(ImageView(this@EventDetailActivity).apply {
-                setImageResource(R.drawable.ic_rpt_alert)
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
-                    .apply { rightMargin = dp(9) }
-            })
-            addView(TextView(this@EventDetailActivity).apply {
-                text = "반복해서 위험이 발생한 출처"
-                textSize = 16f
-                letterSpacing = -0.015f
-                includeFontPadding = false
-                typeface = Look.bold(this@EventDetailActivity)
-                setTextColor(Look.color(WARN_CARD_INK))
-            })
-        })
-        addView(TextView(this@EventDetailActivity).apply {
-            text = "$host · ${count}회 방문"
-            textSize = 15.5f
-            letterSpacing = -0.015f
-            includeFontPadding = false
-            typeface = Look.bold(this@EventDetailActivity)
-            setTextColor(Look.color(WARN_CARD_INK))
-            background = Look.box(this@EventDetailActivity, Look.WARN_TINT, null, 16)
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-        })
     }
 
     /** 오늘 것은 "오늘 ", 아니면 "8월 12일 " */

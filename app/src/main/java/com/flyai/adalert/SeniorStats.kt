@@ -28,6 +28,12 @@ object SeniorStats {
         val redirected: Int,
         /** APK 설치 — "위험한 설치" */
         val apk: Int,
+        /**
+         * 아직 아무도 확인하지 않은 일. 보호자가 기록을 열어 「확인 완료」를 누르면 준다
+         * ([Family.markDone]). 어르신 홈이 파란 카드(H1-B)와 빨간 카드(H1-R)를 가르는 값 —
+         * 같은 하루라도 확인이 끝났으면 안심시키고, 남았으면 보러 가게 한다.
+         */
+        val unchecked: Int = 0,
     ) {
         val total get() = redirected + apk
     }
@@ -36,7 +42,7 @@ object SeniorStats {
     fun tally(events: List<Family.Event>, from: Date): Tally {
         val hit = events.filter { it.at?.after(from) == true }
         val apk = hit.count { it.typeLabel == Family.KIND_APK }
-        return Tally(hit.size - apk, apk)
+        return Tally(hit.size - apk, apk, hit.count { !it.done })
     }
 
     /** 오늘 0시 */

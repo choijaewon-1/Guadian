@@ -30,8 +30,9 @@ class AccountActivity : Activity() {
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
         // 피그마 01 입력칸: 흰 바탕 · 테두리 1.8 #DFE3EA · r12 (DS 토큰에 없는 값 — 여기에 직접 기재)
+        // 시안 1358:5 Field/Phone — #F5F7FA 채움 r14, 테두리 없음
         findViewById<LinearLayout>(R.id.box_phone).background =
-            Look.box(this, Look.BG, "#DFE3EA", Look.RADIUS_BUTTON, 1.8f)
+            Look.pill(this, Look.CARD, 14)
 
         val phone = findViewById<EditText>(R.id.input_phone)
         val ok = findViewById<TextView>(R.id.text_ok)
@@ -67,7 +68,7 @@ class AccountActivity : Activity() {
             when {
                 digits < 10 -> note.text = "휴대폰 번호를 끝까지 적어 주세요."
                 !agreed -> note.text = "필수 약관에 동의해야 시작할 수 있어요."
-                else -> startActivity(Intent(this, RoleActivity::class.java))
+                else -> startActivity(Intent(this, NameActivity::class.java))
             }
         }
     }

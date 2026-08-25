@@ -266,15 +266,13 @@ class AdDetectService : AccessibilityService() {
         const val RANK_CLOSE = 1
 
         /**
-         * 화면 아래 버튼 막대의 규격. **두 버튼이 같은 값 사용** — 한쪽만 알약
-         * 모양이면 같은 막대의 두 선택지로 안 읽힘 ([bigButton] 참고).
-         * 반경 18은 시안(09O-M)의 쉰드 버튼과 같은 값.
+         * 버튼 막대의 규격. **두 버튼이 같은 값 사용** — 한쪽만 알약 모양이면
+         * 같은 막대의 두 선택지로 안 읽힘 ([bigButton] 참고).
+         * v2(2-9 · 2-11)의 버튼은 흰 알약 52 · 반경 14다.
          */
-        const val BAR_BUTTON_RADIUS = 18
-        const val BAR_BUTTON_HEIGHT_DP = 60
+        const val BAR_BUTTON_RADIUS = 14
+        const val BAR_BUTTON_HEIGHT_DP = 52
         const val BAR_BUTTON_TEXT_SP = 16f
-        /** 막대 주 버튼의 바탕 — 피그마 2-9 "광고 닫기"·2-11 "돌아가기"에서 뽑은 먹색 (Look에 없음) */
-        const val BAR_PRIMARY = "#101929"
 
         // 표시 색은 [Look] 보유. 테두리·배지·쉴드·가드 알림이 **같은 표**를 봐야
         // 한 앱으로 읽힘 — 예전에는 여기와 Shield에 색이 따로 적혀 있어서, 한쪽만 고치면
@@ -292,6 +290,20 @@ class AdDetectService : AccessibilityService() {
         /** "광고" 배지와 투터치 안내 조각 사이 틈(dp) — 같은 줄에 나란히 */
         const val TWO_TAP_HINT_GAP = 8
         const val TWO_TAP_HINT_TEXT = "한 번 더 누르면 열려요"
+
+        /** 시안 2-2 Toast/TwoTap — 첫 터치를 가로챘을 때 띄우는 안내 */
+        const val TWO_TAP_TITLE = "주의가 필요한 광고예요"
+        const val TWO_TAP_BODY = "한 번 더 누르면 광고로 이동해요"
+
+        /** 시안 2-7 Toast/Returned — 「돌아가기」로 원래 화면에 다다른 뒤 */
+        const val RETURN_TITLE = "원래 화면으로 돌아왔어요"
+        const val RETURN_BODY = "위험한 이동을 막았어요"
+
+        /**
+         * 돌아가기를 시키고 안내를 띄울 때까지의 여유.
+         * 뒤로 가기가 끝나기 전에 띄우면 안내가 떠나는 페이지 위에 잠깐 보인다
+         */
+        const val RETURN_NOTICE_DELAY_MS = 350L
         /** 배지와 테두리 바깥선 사이 여백(dp). 선 두께([BORDER_W] 4)가 포함되므로 선 안쪽 틈은 이보다 4 작음 — 8이면 선에 붙어 보여 12 */
         const val BADGE_INSET = 12
 
@@ -323,7 +335,7 @@ class AdDetectService : AccessibilityService() {
         const val INSTALLER_READ_MS = 450L
 
         /** 위험 판정 광고를 클릭 전에 덮을 때 적는 한 줄 (spec.md 1 · 마스킹 + 설명 문구) */
-        const val MASK_TEXT = "위험한 광고라 가렸어요 · 눌러도 열리지 않아요"
+        const val MASK_TEXT = "위험한 광고를 가렸어요 · GuADian이 미리 막았어요"
 
         /** 설치 화면의 버튼·머리말. 앱 이름을 고를 때 제외 */
         val INSTALLER_WORDS = setOf(
@@ -397,6 +409,11 @@ class AdDetectService : AccessibilityService() {
                 val leaves = nav.leavesApp
                 scanHandler.post { nav.dismiss() }
                 if (leaves) leaveApp(LEAVE_APP_TRIES) else performGlobalAction(GLOBAL_ACTION_BACK)
+                // 시안 2-7 「복귀 완료」 — 되돌리고 끝내면 화면만 바뀌어 보여 무슨 일이
+                // 있었는지 모른다. 돌아온 것과 막은 것을 한 줄씩 말해 둔다
+                handler.postDelayed({
+                    showNotice("✓", RETURN_TITLE, RETURN_BODY, Look.INK_SOFT)
+                }, RETURN_NOTICE_DELAY_MS)
             },
             // "그냥 두기"는 **안내를 끄지 않음.** 쉴드가 걷힌 자리를 기존 버튼 막대가
             // 이어받아야 하기 때문 — 페이지를 보겠다는 것이지 나갈 길을 버리겠다는 뜻 아님.
@@ -1941,6 +1958,10 @@ class AdDetectService : AccessibilityService() {
         ).apply {
             // 기본 자리는 화면 아래. 거기에 광고가 있으면 광고를 가리지 않도록 위로 이동
             // (광고를 가리면 터치까지 막아 광고 클릭을 방해하게 됨)
+            //
+            // 시안 2-9·2-11은 막대를 **늘 위**에 둔다. 그대로 따르지 않은 이유는 위가
+            // 크롬 주소창 자리라, 주소창을 눌러 다른 곳으로 가려는 손을 막을 수 있어서다.
+            // 광고가 아래에 없을 때만 아래에 두는 지금 규칙은 어느 쪽도 가리지 않는다
             val bottomStrip = Rect(
                 screenRect.left, screenRect.bottom - dp(170),
                 screenRect.right, screenRect.bottom - dp(80)
@@ -1985,9 +2006,8 @@ class AdDetectService : AccessibilityService() {
      * 화면 아래(또는 위) 버튼 막대의 버튼 하나 — 피그마 2-9 「광고 모두 닫기 / 그냥 두기」,
      * 2-11 「쿠팡 진입 → 복귀」의 막대. 둘 다 높이 60 · 반경 18 · 좌우 24 · Bold 16.
      *
-     * 옛 버튼은 주황(#FF5722). "표시(테두리)와 버튼은 달라야 한다"는 판단에서
-     * 나온 색인데, 그 판단은 지금도 유효 — 광고 테두리는 파랑·주황·빨강이고 막대는
-     * 먹색이라 상태색과 안 섞임.
+     * v2에서 막대의 색이 먹색에서 **흰 알약 + 파란 테두리**로 바뀌었다. 광고 테두리와
+     * 같은 파랑이라 "같은 앱이 하는 말"로 읽히고, 페이지 위에 얹혔을 때 덜 무겁다.
      *
      * 머무는 길은 시트가 없는 자리에 떠 있으므로 **흰 바탕 채움.**
      * 투명하게 두면 밑에 있는 앱 화면이 글자 뒤로 비쳐 안 읽힘.
@@ -2007,14 +2027,16 @@ class AdDetectService : AccessibilityService() {
             // 굵기까지 동일 — 한쪽만 Bold면 글자 폭이 달라져 두 버튼의 크기가
             // 미묘하게 어긋남. 강조는 색 담당.
             typeface = Look.bold(this@AdDetectService)
-            // 피그마 2-9/2-11 버튼 막대: 주("광고 닫기"·"돌아가기") = 먹색 #101929 바탕에 흰 글자,
-            // 보조("그냥 두기"·"그냥 있기") = 흰 바탕에 1.8 먹색 테두리·먹색 글자. 그림자 없음.
-            setTextColor(Look.color(if (primary) Look.ON_MINT else Look.INK))
-            setPadding(dp(24), 0, dp(24), 0)
+            // 피그마 v2 2-9/2-11: 둘 다 **흰 바탕**이고 테두리와 글자색만 다르다 —
+            // 주("광고 닫기"·"돌아가기")는 파랑 테두리에 파란 글자,
+            // 보조("그냥 두기")는 옅은 회색 테두리에 회색 글자.
+            // v1의 먹색 채움은 페이지 위에서 너무 무겁고, 광고 테두리(파랑)와도 따로 놀았다
+            setTextColor(Look.color(if (primary) Look.MINT else Look.INK_SOFT))
+            setPadding(dp(22), 0, dp(22), 0)
             background = Look.box(
                 this@AdDetectService,
-                if (primary) BAR_PRIMARY else Look.BG,
-                if (primary) null else Look.INK,
+                Look.BG,
+                if (primary) Look.MINT else Look.LINE,
                 BAR_BUTTON_RADIUS,      // 두 버튼 공통
                 1.8f
             )
@@ -2335,6 +2357,13 @@ class AdDetectService : AccessibilityService() {
         handler.removeCallbacks(expirePass)
         handler.postDelayed(expirePass, NOTICE_MS)
         setTwoTapHint(passIdx, true)
+        // 시안 2-2 — 첫 터치를 가로챈 순간의 안내. 배지 옆 조각만으로는 작아서
+        // 왜 안 열렸는지 모르고 지나가는 일이 있었다. 배지 조각은 그대로 두는데,
+        // 광고가 여럿일 때 **어느 광고가 열리는지**는 조각만 말할 수 있어서다.
+        showNotice(
+            "", TWO_TAP_TITLE, TWO_TAP_BODY, Look.WARN,
+            icon = R.drawable.ic_ov_tap, bottom = true
+        )
         // 가드를 곧바로 걷어 다음 터치가 광고로 들어가게 함
         dropGuard(v)
     }
@@ -2518,6 +2547,13 @@ class AdDetectService : AccessibilityService() {
         dark: Boolean = true,
         /** 기호 대신 그림을 쓸 때 (피그마 Picto/Tap 등). 흰색으로 칠해 동그라미 가운데에 배치 */
         icon: Int? = null,
+        /**
+         * 화면 아래에 띄울지. 기본은 가운데다.
+         *
+         * 투터치의 첫 터치 안내(2-2)만 아래다 — 가운데에 띄우면 바로 그 아래에
+         * **다음에 눌러야 할 광고**를 덮어버린다. 시안도 이 카드만 광고 아래에 둔다.
+         */
+        bottom: Boolean = false,
     ) {
         handler.removeCallbacks(hideNotice)
         val v = notice ?: buildNotice().also { made ->
@@ -2539,6 +2575,15 @@ class AdDetectService : AccessibilityService() {
                     gravity = Gravity.CENTER
                 })
             }.onSuccess { notice = made }
+        }
+        // 자리 바꾸기 — 같은 뷰를 다시 쓰므로 지난번 자리가 남아 있을 수 있다
+        (v.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
+            val want = if (bottom) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+            if (lp.gravity != want) {
+                lp.gravity = want
+                lp.y = if (bottom) dp(96) else 0
+                runCatching { windowManager.updateViewLayout(v, lp) }
+            }
         }
 
         // 피그마 2-7 Toast/Returned: 바탕 rgba(13,18,32,.98) · 반경 14 · 여백 왼18 위16 오20 아래16 ·

@@ -57,40 +57,12 @@
             android:paddingStart="24dp"
             android:paddingEnd="24dp">
 
-            <!-- 머리글 22 Bold / 132% (시안 "이번 주도 안전하게 지켜드렸어요"). 집계 후 채움 -->
-            <TextView
-                android:id="@+id/text_headline"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/noto"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.015"
-                android:lineHeight="29sp"
-                android:textColor="@color/ink"
-                android:textSize="22sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-
-            <!-- 설명 15 Regular / 145% #525C6E -->
-            <TextView
-                android:id="@+id/text_desc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:fontFamily="@font/noto"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.015"
-                android:lineHeight="22sp"
-                android:textColor="@color/ink_soft"
-                android:textSize="15sp"
-                android:visibility="gone" />
-
-            <!-- 기간 13 Bold #8E97A6 (시안 "8월 3주차 · 김순자님" 자리). 도움말 표시 자리 겸용 -->
+            <!-- 기간 · 이름 13 Bold #8E97A6 (시안 1051:26 "8월 3주차 · 김순자님", y=112).
+                 시안에서 머리글보다 **위**에 있다. 도움말 표시 자리 겸용 -->
             <TextView
                 android:id="@+id/text_sub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
                 android:fontFamily="@font/noto"
                 android:includeFontPadding="false"
                 android:letterSpacing="-0.015"
@@ -99,11 +71,40 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
+            <!-- 머리글 24 Bold / 32 (시안 1051:24). 한 부분만 파랑 — ReportActivity가 칠한다 -->
+            <TextView
+                android:id="@+id/text_headline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:fontFamily="@font/noto"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.015"
+                android:lineHeight="32sp"
+                android:textColor="@color/ink"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- 설명 15 Regular / 145% #525C6E (시안 1051:25) -->
+            <TextView
+                android:id="@+id/text_desc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="@font/noto"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.015"
+                android:lineHeight="22sp"
+                android:textColor="@color/ink_soft"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
             <LinearLayout
                 android:id="@+id/body"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="28dp"
                 android:descendantFocusability="blocksDescendants"
                 android:orientation="vertical" />
         </LinearLayout>

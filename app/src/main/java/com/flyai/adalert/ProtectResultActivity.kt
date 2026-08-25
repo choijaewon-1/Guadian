@@ -8,26 +8,29 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * 보호 결과 (시안 10G) — 위험 기록 한 건의 **결말** 한 화면.
+ * 보호 결과 (피그마 v2 · 10G · 1039:139) — 위험 기록 한 건의 **결말** 한 화면.
  *
- * 이벤트 상세(08G)가 "진행 순서"라면 여기는 결론. 파란 머리에 한 줄("안전하게 중단했어요"),
- * 아래에 가디안이 한 일과 결과를 줄마다 표시 —
- * 외부 이동 경고 → 이동 전에 되돌림 · 앱 설치 안내 → 설치 차단됨 · 보호자 안내 → 전달 완료.
+ * 이벤트 상세(08G)가 "진행 과정"이라면 여기는 결론이다. 가운데 체크 하나와 한 줄,
+ * 그 아래에 무엇이 일어나지 **않았는지**(설치되지 않음 · 원래 화면으로 돌아옴)를 적는다.
+ * 막았다는 말보다 "아무 일도 없었다"가 보호자에게 필요한 문장이다.
  *
  * ## 줄은 기록 기준
- * 시안의 세 줄 그대로 출력 없음. 기록의 유형(APK·도메인·검색)·차단 여부·등급 기준으로
- * 실제로 한 일만 줄로 구성. 보호자 알림은 기록에 미저장 → 알림 규칙
- * ([Family.logEvent]: 고위험 또는 같은 곳 재조우)을 여기서 동일하게 적용해 계산.
+ * 시안의 세 줄을 그대로 찍지 않는다. 기록의 유형(APK·도메인·검색)·차단 여부·등급으로
+ * 실제로 일어난 것만 줄로 만든다. 보호자 알림은 기록에 없으므로 알림 규칙
+ * ([Family.logEvent]: 고위험 또는 같은 곳 재조우)을 여기서 같이 적용해 계산한다.
  *
- * 받는 extra는 [EventDetailActivity]와 같은 묶음. "확인 완료로 처리"는 상세 화면의
- * "확인 완료"와 같은 [Family.markDone] 호출 후 기록 목록([EventListActivity])으로 복귀.
+ * 받는 extra는 [EventDetailActivity]와 같은 묶음이고, 「확인 완료로 처리」는 상세 화면의
+ * 「확인 완료」와 같은 [Family.markDone]을 부른 뒤 목록([EventListActivity])으로 돌아간다.
  */
 class ProtectResultActivity : Activity() {
 
-    /** 결과 한 줄 — 한 일 · 결과 · 색 막대 */
-    private class Line(val did: String, val result: String, val ink: String)
+    private val hhmm = SimpleDateFormat("a h:mm", Locale.KOREA)
+    private val hm = SimpleDateFormat("HH:mm", Locale.KOREA)
 
     private lateinit var footer: LinearLayout
 
@@ -39,36 +42,74 @@ class ProtectResultActivity : Activity() {
         var id = intent.getStringExtra("id").orEmpty()
         var risk = intent.getStringExtra("risk").orEmpty()
         var type = intent.getStringExtra("type").orEmpty()
-        var who = intent.getStringExtra("who").orEmpty()
         var blocked = intent.getBooleanExtra("blocked", false)
         var done = intent.getBooleanExtra("done", false)
         var repeat = intent.getIntExtra("repeat", 1)
+        val atMs = intent.getLongExtra("atMs", 0L)
+        val at = if (atMs > 0) Date(atMs) else null
 
-        // 기록 없이 열린 경우(미리보기): 시안 10G의 예시 — 어머니 · 설치 파일 차단 고위험 한 건
+        // 기록 없이 열린 경우(미리보기): 시안 10G의 예시 — 설치 파일 차단 고위험 한 건
         if (id.isEmpty() && intent.getBooleanExtra("preview", false)) {
-            risk = "HIGH"; type = Family.KIND_APK; who = "어머니"; blocked = true; done = false; repeat = 1
+            risk = "HIGH"; type = Family.KIND_APK; blocked = true; done = false; repeat = 1
         }
 
+        findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
         val body = findViewById<LinearLayout>(R.id.body)
-        val hero = hero(blocked)
-        body.addView(hero)
 
-        // 어르신 이름 — 기록의 이름 우선, 없으면 프로필에서 조회 (08G·보호자 홈과 같은 경로)
-        val sub = hero.findViewWithTag<TextView>("sub")
-        fun name(n: String?) { sub.text = subtitle(n?.ifEmpty { null } ?: "어르신", blocked) }
-        name(who)
-        if (who.isEmpty()) Family.profiles { all ->
-            val senior = all.firstOrNull { it.isSenior }?.name
-            if (senior != null) runOnUiThread { name(senior) }
-        }
+        body.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_p06_success)
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(28)
+            }
+        })
+        body.addView(TextView(this).apply {
+            text = if (blocked) "안전하게 중단했어요" else "위험을 안내했어요"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setLineSpacing(dp(8).toFloat(), 1f)
+            typeface = Look.bold(this@ProtectResultActivity)
+            setTextColor(Look.color(Look.INK))
+            setPadding(0, dp(20), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+        body.addView(TextView(this).apply {
+            text = buildString {
+                at?.let { append(dayWord(it)); append(hhmm.format(it)); append(" · ") }
+                append("대응 종료")
+            }
+            textSize = 14f
+            gravity = Gravity.CENTER
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setTextColor(Look.color(Look.INK_MUTED))
+            setPadding(0, dp(8), 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
 
-        // ── 보호 결과 ────────────────────────────────────────────────────────
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            // 시안: 머리 아래 30에 라벨, 라벨 아래 6에 카드. 좌우 24
-            setPadding(dp(24), dp(30), dp(24), 0)
-            addView(Row.day(this@ProtectResultActivity, "보호 결과"))
-            addView(resultCard(lines(type, risk, blocked, repeat)))
+        // ── 결과 (시안 Card/Outcome 1386:8 — 체크 22 + 15.5 Bold, 줄 간격 40) ──
+        body.addView(outcomeCard(outcomes(type, blocked)))
+
+        // ── 서비스가 도운 과정 ───────────────────────────────────────────────
+        body.addView(label("서비스가 도운 과정"))
+        body.addView(timeline(steps(type, risk, blocked, repeat, at)))
+
+        body.addView(TextView(this).apply {
+            text = "이 기록은 가족 보호 리포트에 저장됩니다."
+            textSize = 13f
+            letterSpacing = -0.015f
+            includeFontPadding = false
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Look.color(Look.INK_MUTED))
+            setPadding(0, dp(18), 0, dp(4))
         })
 
         // ── 아래 버튼 ────────────────────────────────────────────────────────
@@ -93,102 +134,142 @@ class ProtectResultActivity : Activity() {
         footer.addView(btn.apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0 })
     }
 
+    /** 구역 이름 (시안: 14 Bold #525C6E · 카드까지 10) */
+    private fun label(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 14f
+        letterSpacing = -0.015f
+        includeFontPadding = false
+        typeface = Look.bold(this@ProtectResultActivity)
+        setTextColor(Look.color(Look.INK_SOFT))
+        setPadding(0, dp(20), 0, dp(10))
+    }
+
     /**
-     * 시안 10G의 파란 머리 — 390×268 · #1F63E0. 위 50에 흰 원 체크 48, 그 아래 26에
-     * 제목 26 Bold 흰색/132%, 그 아래 10에 설명 15 Regular 흰색/150%. 전부 가운데.
-     * 차단 없이 안내만 한 기록은 "안전하게 중단했어요"가 거짓 → 제목 교체.
+     * 「무슨 일이 일어나지 않았는가」 세 줄. 시안 문구를 기록에 맞춰 고른다 —
+     * 설치 유도였는지 이동이었는지에 따라 첫 줄이 다르고, 막지 못한 기록에는
+     * 「설치되지 않음」을 쓸 수 없다.
      */
-    private fun hero(blocked: Boolean) = LinearLayout(this).apply {
+    private fun outcomes(type: String, blocked: Boolean): List<String> {
+        val out = mutableListOf<String>()
+        if (type == Family.KIND_APK) {
+            out.add(if (blocked) "설치되지 않음" else "설치 화면을 안내함")
+        } else {
+            out.add(if (blocked) "위험한 곳으로 가지 않음" else "위험한 곳임을 안내함")
+        }
+        if (blocked) out.add("원래 화면으로 돌아옴")
+        out.add(if (blocked) "경고 후 이동을 취소함" else "경고를 보고 사용자가 확인함")
+        return out
+    }
+
+    /** 시안 Card/Outcome — #F5F7FA r16 · 안쪽 20 · 체크 22 + 15.5 Bold · 줄 간격 40 */
+    private fun outcomeCard(items: List<String>) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setBackgroundColor(Look.color(Look.MINT))
-        setPadding(dp(24), dp(50), dp(24), dp(78))
+        background = Look.box(this@ProtectResultActivity, Look.CARD, null, 16)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(28) }
+
+        items.forEachIndexed { i, text ->
+            addView(LinearLayout(this@ProtectResultActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(if (i == 0) 0 else 18), 0, 0)
+                addView(ImageView(this@ProtectResultActivity).apply {
+                    setImageResource(R.drawable.ic_p04_check)
+                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                        .apply { rightMargin = dp(10) }
+                })
+                addView(TextView(this@ProtectResultActivity).apply {
+                    this.text = text
+                    textSize = 15.5f
+                    letterSpacing = -0.015f
+                    includeFontPadding = false
+                    typeface = Look.bold(this@ProtectResultActivity)
+                    setTextColor(Look.color(Look.INK))
+                })
+            })
+        }
+    }
+
+    /** 과정 한 걸음 — 제목 · 설명 · 시각 */
+    private class Step(val title: String, val desc: String, val at: String)
+
+    /**
+     * 서비스가 한 일. 시안은 셋(경고 → 안내 → 최종 행동)이고 우리도 그 순서를 따르되
+     * 실제로 한 것만 남긴다. 시각은 기록에 하나뿐이라 마지막 걸음에만 적는다 —
+     * 없는 시각을 지어내면 그게 곧 거짓 기록이다.
+     */
+    private fun steps(
+        type: String, risk: String, blocked: Boolean, repeat: Int, at: Date?,
+    ): List<Step> {
+        val out = mutableListOf<Step>()
+        if (type == Family.KIND_APK) {
+            out.add(Step("앱 설치 안내", "설치하지 않도록 설명했어요", ""))
+        } else {
+            out.add(Step("위험 이동 경고", "위험 사이트 안내를 표시했어요", ""))
+        }
+        if (risk == "HIGH" || repeat >= 2) {
+            out.add(Step("보호자 안내", "가족에게 알림을 보냈어요", ""))
+        }
+        out.add(Step(
+            "최종 행동",
+            if (blocked) "경고 후 취소했어요" else "안내를 보고 사용자가 확인했어요",
+            at?.let { hm.format(it) } ?: ""
+        ))
+        return out
+    }
+
+    /** 시안 Card/Timeline 1386:19 — 점 10 · 선 2px #E6E9EE · 제목 15.5 Bold + 오른쪽 시각 12.5 */
+    private fun timeline(steps: List<Step>) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Look.box(this@ProtectResultActivity, Look.CARD, null, 16)
+        setPadding(dp(20), dp(20), dp(20), dp(20))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
-        addView(ImageView(this@ProtectResultActivity).apply {
-            setImageResource(R.drawable.ic_success_48_on_mint)
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
-        })
-        addView(TextView(this@ProtectResultActivity).apply {
-            text = if (blocked) "안전하게 중단했어요" else "위험을 안내했어요"
-            textSize = 26f
-            gravity = Gravity.CENTER
-            letterSpacing = -0.015f
-            setLineSpacing(0f, 1.32f)
-            includeFontPadding = false
-            typeface = Look.bold(this@ProtectResultActivity)
-            setTextColor(Look.color(Look.ON_MINT))
-            setPadding(0, dp(26), 0, 0)
-        })
-        addView(TextView(this@ProtectResultActivity).apply {
-            tag = "sub"
-            textSize = 15f
-            gravity = Gravity.CENTER
-            letterSpacing = -0.015f
-            setLineSpacing(0f, 1.5f)
-            includeFontPadding = false
-            setTextColor(Look.color(Look.ON_MINT))
-            setPadding(0, dp(10), 0, 0)
-        })
+        steps.forEachIndexed { i, s -> addView(step(s, i == steps.lastIndex)) }
     }
 
-    /** "어머니는 아무 정보도 입력하지 않았어요" — 막은 기록에서만 사실 */
-    private fun subtitle(name: String, blocked: Boolean) =
-        if (blocked) "${name}${topic(name)} 아무 정보도 입력하지 않았어요"
-        else "${name}${topic(name)} 안내를 보고 직접 확인했어요"
+    private fun step(s: Step, last: Boolean) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
 
-    /** 은/는 — 받침 있음 '은'. 한글 아님 '는' */
-    private fun topic(name: String): String {
-        val c = name.lastOrNull() ?: return "는"
-        if (c !in '가'..'힣') return "는"
-        return if ((c - '가') % 28 == 0) "는" else "은"
-    }
+        addView(LinearLayout(this@ProtectResultActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(24), LinearLayout.LayoutParams.MATCH_PARENT)
+            addView(View(this@ProtectResultActivity).apply {
+                background = Look.dot(if (last) Look.MINT else "#D7DBE2")
+                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
+                    .apply { topMargin = dp(6) }
+            })
+            if (!last) addView(View(this@ProtectResultActivity).apply {
+                setBackgroundColor(Look.color(Look.LINE))
+                layoutParams = LinearLayout.LayoutParams(dp(2), 0, 1f)
+                    .apply { topMargin = dp(2) }
+            })
+        })
 
-    /**
-     * 기록 → 결과 줄. 시안 문구 그대로, 실제로 한 일만 유지.
-     *  - APK 설치: "앱 설치 안내" → 차단 시 "설치 차단됨" (빨강)
-     *  - 도메인·검색 차단: "외부 이동 경고" → "이동 전에 되돌림" (주황)
-     *  - 차단 없이 안내만: "위험 안내" → "사용자가 확인" (등급 색)
-     *  - 보호자 알림 전송(고위험 · 같은 곳 반복): "보호자 안내" → "전달 완료" (파랑)
-     */
-    private fun lines(type: String, risk: String, blocked: Boolean, repeat: Int): List<Line> {
-        val out = mutableListOf<Line>()
-        when {
-            type == Family.KIND_APK ->
-                out.add(Line("앱 설치 안내", if (blocked) "설치 차단됨" else "사용자가 확인", Look.DANGER))
-            blocked -> out.add(Line("외부 이동 경고", "이동 전에 되돌림", Look.WARN))
-            else -> out.add(Line("위험 안내", "사용자가 확인", Look.tone(risk).line))
-        }
-        if (risk == "HIGH" || repeat >= 2) out.add(Line("보호자 안내", "전달 완료", Look.MINT))
-        return out
-    }
-
-    /**
-     * 결과 카드 (시안 10G: #F5F7FA · r16 · 안쪽 12/20 · 줄 48 · 사이 1px #E6E9EE).
-     * 줄: 왼쪽 색 막대 6×26 r3 · 14 띄우고 제목 15.5 Bold 먹색 · 오른쪽 끝 결과 13.5 Bold 막대색.
-     */
-    private fun resultCard(lines: List<Line>) = Row.card(this).apply {
-        setPadding(dp(20), dp(12), dp(20), dp(12))
-        lines.forEachIndexed { i, l ->
-            if (i > 0) addView(Row.divider(this@ProtectResultActivity, 0))
+        addView(LinearLayout(this@ProtectResultActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), 0, 0, dp(if (last) 0 else 18))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
             addView(LinearLayout(this@ProtectResultActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-                )
-                addView(View(this@ProtectResultActivity).apply {
-                    background = Look.pill(this@ProtectResultActivity, l.ink, 3)
-                    layoutParams = LinearLayout.LayoutParams(dp(6), dp(26))
-                        .apply { rightMargin = dp(14) }
-                })
                 addView(TextView(this@ProtectResultActivity).apply {
-                    text = l.did
+                    text = s.title
                     textSize = 15.5f
                     letterSpacing = -0.015f
-                    setLineSpacing(0f, 1.3f)
                     includeFontPadding = false
                     typeface = Look.bold(this@ProtectResultActivity)
                     setTextColor(Look.color(Look.INK))
@@ -196,18 +277,33 @@ class ProtectResultActivity : Activity() {
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                     )
                 })
-                addView(TextView(this@ProtectResultActivity).apply {
-                    text = l.result
-                    textSize = 13.5f
+                if (s.at.isNotEmpty()) addView(TextView(this@ProtectResultActivity).apply {
+                    text = s.at
+                    textSize = 12.5f
                     letterSpacing = -0.015f
-                    setLineSpacing(0f, 1.4f)
                     includeFontPadding = false
-                    typeface = Look.bold(this@ProtectResultActivity)
-                    setTextColor(Look.color(l.ink))
-                    setPadding(dp(8), 0, 0, 0)
+                    setTextColor(Look.color(Look.INK_SOFT))
                 })
             })
-        }
+            addView(TextView(this@ProtectResultActivity).apply {
+                text = s.desc
+                textSize = 13.5f
+                letterSpacing = -0.015f
+                includeFontPadding = false
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setTextColor(Look.color(Look.INK_SOFT))
+                setPadding(0, dp(4), 0, 0)
+            })
+        })
+    }
+
+    /** 오늘 것은 "오늘 ", 아니면 "8월 12일 " */
+    private fun dayWord(at: Date): String {
+        val c = java.util.Calendar.getInstance().apply { time = at }
+        val now = java.util.Calendar.getInstance()
+        val today = c.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+            c.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+        return if (today) "오늘 " else SimpleDateFormat("M월 d일 ", Locale.KOREA).format(at)
     }
 
     /** 버튼 아래 회색 한 줄 — 저장 실패 시에만 */

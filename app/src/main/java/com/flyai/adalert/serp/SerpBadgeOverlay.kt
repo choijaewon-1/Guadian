@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
 
 /**
  * 검색 결과별 위험도 배지 비차단 오버레이.
@@ -53,6 +55,11 @@ class SerpBadgeOverlay(private val context: Context) {
         const val DANGER = "#E01F26"   // 피그마 v2 빨강
         /** 주의(주황) 테두리 — 광고 테두리의 `Look.WARN`과 같은 값 */
         val WARN = Color.parseColor("#FF8A1F")   // 피그마 v2 주황
+
+        /** 등급 알약 — 광고 배지와 같은 규격 (`AdDetectService.BADGE_H`·`BADGE_INSET`) */
+        const val CHIP_H = 31
+        const val CHIP_INSET = 12
+        const val CHIP_TEXT_SP = 15f
     }
 
     private val windowManager by lazy {
@@ -150,13 +157,45 @@ class SerpBadgeOverlay(private val context: Context) {
         }
     }
 
-    /** 테두리 하나. 글자 없음 — 이유 설명은 [SerpGuard] 설명 시트 담당 */
-    private fun markView(grade: RiskGrade): View = View(context).apply {
-        background = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT)
-            cornerRadius = dp(BORDER_RADIUS_DP).toFloat()
-            // spec.md 3 · 주의 = 주황, 차단 = 빨강
-            setStroke(dp(BORDER_W_DP), if (grade == RiskGrade.HIGH) Color.parseColor(DANGER) else WARN)
+    /**
+     * 테두리 하나 + 왼쪽 위 알약 (시안 v2 2-12 · 2-13).
+     *
+     * v1은 테두리만 그리고 글자는 [SerpGuard] 시트에 맡겼는데, 시안은 결과 위에
+     * **등급 알약**을 얹는다. 광고 테두리에 「광고」 배지가 붙는 것과 같은 자리·같은 규격이라
+     * (15 Medium · 흰 글자 · 모서리 6 · 좌우 16 · 높이 31) 두 표시가 한 앱의 말로 읽힌다.
+     *
+     * 시안에는 알약 아래에 이유 한 줄도 있지만 그리지 않는다 — 이 창은 결과 칸 크기에
+     * 딱 맞춰 떠 있어서, 안에 줄을 더하면 결과의 마지막 줄을 덮는다. 이유는 시트가 말한다.
+     */
+    private fun markView(grade: RiskGrade): View {
+        val color = if (grade == RiskGrade.HIGH) Color.parseColor(DANGER) else WARN
+        val chip = TextView(context).apply {
+            text = if (grade == RiskGrade.HIGH) "위험" else "주의"
+            textSize = CHIP_TEXT_SP
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), 0, dp(16), 0)
+            background = GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(BORDER_RADIUS_DP).toFloat()
+            }
+        }
+        return FrameLayout(context).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(BORDER_RADIUS_DP).toFloat()
+                // spec.md 3 · 주의 = 주황, 차단 = 빨강
+                setStroke(dp(BORDER_W_DP), color)
+            }
+            // 창 자체가 터치를 통과시키므로(FLAG_NOT_TOUCHABLE) 알약도 결과 클릭을 막지 않는다
+            addView(chip, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, dp(CHIP_H)
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                setMargins(dp(CHIP_INSET), dp(CHIP_INSET), 0, 0)
+            })
         }
     }
 }

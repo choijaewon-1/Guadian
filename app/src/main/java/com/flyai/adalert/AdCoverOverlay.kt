@@ -123,7 +123,11 @@ class AdCoverOverlay(private val context: Context) {
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
 
     /** 주어진 영역들 덮기. 이미 표시 중이면 새 목록으로 교체 */
-    fun cover(regions: List<Rect>, text: String = "광고를 가렸어요", dismissible: Boolean = true) {
+    fun cover(
+        regions: List<Rect>,
+        text: String = "광고를 가렸어요",
+        dismissible: Boolean = true,
+    ) {
         hide()
         auto = false
         current = regions.map { Rect(it) }
@@ -163,9 +167,8 @@ class AdCoverOverlay(private val context: Context) {
      * 무엇이 왜 가려졌는지 안내 — 빈 회색 칸만 남으면 오히려 불안.
      *
      * 생김새: 피그마 2-3 「악성 광고 마스킹」 — 먹색 #171A1F 바탕 · 빨강 #FF3B3B 6px 테두리 ·
-     * 반경 12 · 가운데 [빨간 원 픽토 44 · 18 Bold 흰 제목 · 14 Regular 흰 64% 설명] · 왼쪽 위
-     * "차단됨" 빨강 알약. 피그마는 알약이 테두리 위에 반쯤 걸침. 이 창은 광고 크기로
-     * 잘려 있어(터치 흡수 창을 광고 밖으로 확대 불가) 안쪽 왼쪽 위에 배치.
+     * 반경 12 · 가운데 [빨간 원 픽토 44 · 18 Bold 흰 제목 · 14 Regular 흰 64% 설명].
+     * v2에는 왼쪽 위 알약이 없다 — 바탕·테두리·픽토가 이미 「막았다」를 말한다.
      *
      * 낮은 광고(320×50 인라인 배너): 세로 구성 불가 → 한 줄로 축소.
      * 문구는 호출 측이 " · "로 제목·설명을 이어 전달 → 여기서 두 줄로 분리.
@@ -218,23 +221,9 @@ class AdCoverOverlay(private val context: Context) {
             addView(body, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             ))
-            // "차단됨" 알약 — 2-3 Label/Blocked: #E01F26 · 15 Bold 흰 · 여백 16/8
-            if (tall) addView(TextView(context).apply {
-                text = "차단됨"
-                textSize = 15f
-                letterSpacing = 0.01f
-                includeFontPadding = false
-                typeface = Look.bold(context)
-                setTextColor(Color.WHITE)
-                setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = GradientDrawable().apply {
-                    setColor(Look.color(Look.DANGER))
-                    cornerRadius = dp(999).toFloat()
-                }
-            }, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START
-            ).apply { setMargins(dp(stroke + 6), dp(stroke + 6), 0, 0) })
+            // v1의 "차단됨" 알약은 v2 시안(1038:99)에서 사라졌다. 먹색 바탕에 빨간 테두리,
+            // 빨간 원 픽토까지 이미 "막았다"를 말하고 있어 알약은 같은 말을 한 번 더 한다.
+            // 좁은 배너에서는 그 알약이 제목 자리를 먹기까지 했다
             // 탭 = 전부 해제 — 잘못 가렸을 때 사용자가 스스로 되돌리는 길.
             // 위험 판정 자동 덮기(spec.md 1 차단)는 탭으로 해제 불가
             if (dismissible) setOnClickListener { hide() } else setOnClickListener { onAutoTap?.invoke() }
