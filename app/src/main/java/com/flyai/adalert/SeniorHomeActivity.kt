@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -48,6 +49,22 @@ class SeniorHomeActivity : Activity() {
 
         header()
         SeniorSummaryActivity.tabs(this, 0)
+        askNotify()
+    }
+
+    /**
+     * 알림 허용을 여기서 처음 묻는다.
+     *
+     * S03(필수 권한)은 접근성 하나만 다룬다 — 시안이 그렇고, 준비 단계에서 창을 여러 번
+     * 띄우면 어르신이 무엇에 답하는지 잃는다. 보호자가 보낸 안내([PushService])가 닿는
+     * 곳은 이 화면부터라, 필요해지는 자리에서 묻는 편이 앞뒤가 맞는다.
+     * 한 번 답한 뒤에는 시스템이 다시 띄우지 않으므로 매번 불러도 성가시지 않다.
+     */
+    private fun askNotify() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onResume() {

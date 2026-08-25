@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -17,10 +16,13 @@ import android.widget.TextView
  * 앞의 화면들은 보호자가 대신 정할 수 있지만 권한만은 불가능하다. 안드로이드의 제한이고
  * 옳은 제한이다 — 남의 폰을 대신 열어 줄 수 있으면 그게 곧 악성 앱이 다니는 길이다.
  *
- * 시안의 줄은 하나(접근성 서비스)지만 우리는 셋이다 — **알림 허용**은 가족이 보낸 안내를
- * 받는 데, **배터리 예외**는 화면을 계속 지켜보는 데 필요하다. 셋 다 없으면 앱이 하는 일이
- * 조용히 반쪽이 되므로 감출 수 없다. 대신 줄 모양은 시안 그대로 —
- * 제목 18 Bold · 오른쪽 상태 알약 · 설명 15/22 · 왼쪽 아래 「항상 필요」 알약.
+ * 다루는 권한은 **접근성 서비스 하나**다 (시안과 같다). 한때 알림·배터리도 함께 물었는데
+ * 둘 다 여기서 물을 이유가 없었다 — 배터리 예외는 앱 어디에서도 그 결과에 기대지 않고
+ * (접근성 서비스는 시스템이 붙들고 있어 Doze의 대상이 아니다), 알림은 정작 필요해지는
+ * 자리가 여기가 아니라 어르신 홈이라 [SeniorHomeActivity]가 그때 묻는다.
+ *
+ * 줄 모양은 시안 그대로 — 제목 18 Bold · 오른쪽 상태 알약 · 설명 15/22 ·
+ * 왼쪽 아래 「항상 필요」 알약.
  */
 class PermissionActivity : Activity() {
 
@@ -41,17 +43,6 @@ class PermissionActivity : Activity() {
         perms = listOf(
             Perm("1", "접근성 서비스", "위험 영역과 이전 화면을 확인해요") {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            },
-            Perm("2", "알림 허용", "가족이 보낸 안내를 받을 수 있어요") {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
-                } else startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                )
-            },
-            Perm("3", "배터리 사용 예외", "항상 지켜보기 위해 필요해요") {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             },
         )
 
@@ -82,18 +73,9 @@ class PermissionActivity : Activity() {
         else perms[undone].open()
     }
 
-    private fun granted(p: Perm): Boolean = when (p.no) {
-        "1" -> Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        )?.contains(packageName) == true
-
-        "2" -> Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        else -> getSystemService(PowerManager::class.java)
-            .isIgnoringBatteryOptimizations(packageName)
-    }
+    private fun granted(p: Perm): Boolean = Settings.Secure.getString(
+        contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    )?.contains(packageName) == true
 
     private fun draw() {
         val body = findViewById<LinearLayout>(R.id.body)
@@ -117,7 +99,7 @@ class PermissionActivity : Activity() {
         val ok = granted(p)
         orientation = LinearLayout.VERTICAL
         background = Look.box(this@PermissionActivity, Look.CARD, null, 16)
-        setPadding(dp(20), dp(20), dp(20), dp(20))
+        setPadding(dp(20), dp(20), dp(20), dp(16))   // 시안: 위 20 · 아래 16
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -154,16 +136,24 @@ class PermissionActivity : Activity() {
             includeFontPadding = false
             setLineSpacing(dp(3).toFloat(), 1f)
             setTextColor(Look.color(Look.INK_SOFT))
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(4), 0, 0)      // 시안: 제목 끝 343 → 설명 347
         })
 
-        addView(chip(ALWAYS, Look.INK_SOFT, Look.ON_MINT, 11.5f, Look.LINE).apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
+        addView(chip(ALWAYS, Look.INK_SOFT, Look.ON_MINT, 11.5f, Look.LINE, vPad = 4).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(6)   // 시안 369 → 375
         })
     }
 
-    /** 시안 Chip/State — 높이 24 · r12 · 안쪽 10/5 */
-    private fun chip(text: String, ink: String, tint: String, size: Float, line: String?) =
+    /**
+     * 시안 Chip/State — 높이 **24** · r12 · 좌우 10.
+     *
+     * 위아래 여백은 글자 크기마다 다르다. 한글의 자연 행높이(12는 17.4 · 11.5는 16.7)가
+     * 이미 자리를 차지하므로, 24에서 그것을 뺀 나머지를 반씩 나눠 [vPad]로 받는다.
+     * 한 값으로 묶으면 작은 글자의 알약이 24보다 낮아진다.
+     */
+    private fun chip(
+        text: String, ink: String, tint: String, size: Float, line: String?, vPad: Int = 3,
+    ) =
         TextView(this).apply {
             this.text = text
             textSize = size
@@ -173,7 +163,7 @@ class PermissionActivity : Activity() {
             typeface = Look.bold(this@PermissionActivity)
             setTextColor(Look.color(ink))
             background = Look.box(this@PermissionActivity, tint, line, 12, 1f)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(10), dp(vPad), dp(10), dp(vPad))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

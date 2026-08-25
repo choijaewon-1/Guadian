@@ -12,9 +12,10 @@ import android.widget.TextView
 /**
  * 「다 됐어요」 화면의 뼈대 (피그마 v2 · 보호자 가입 완료 1496:2 · P06 연결 완료 1349:114).
  *
- * 시안의 두 장은 좌표가 한 자도 다르지 않다 — 체크 76이 y=232, 제목 338, 부제 382,
- * 버튼 754. 다른 것은 문구와, P06에만 붙는 상태 알약뿐이다. 그래서 화면마다 좌표를
- * 따로 적지 않고 여기 한 번만 적는다. 한쪽을 고치면 다른 쪽도 같이 움직인다.
+ * 세 장이 같은 판이다 — 체크 76 아래 30에 제목, 그 아래 10에 부제, 버튼은 바닥.
+ * 보호자 두 장(가입 완료 · P06)은 체크가 232에서 시작하고, 어르신 S04만 346이라
+ * [top]으로 받는다. 받는 값은 그 y가 아니라 **몸통의 위 여백**이다 — 시안의 y에서
+ * 상태 표시줄과 화면 위 여백을 뺀 값이라 232→186 · 346→298로 어긋나 보인다. 그 밖에 다른 것은 문구와, P06에만 붙는 상태 알약뿐이다.
  *
  * 앱바도 진행 바도 없다. 걸음이 끝난 자리라 되돌아갈 곳이 없기 때문이다 —
  * 여기서 뒤로 가면 방금 만든 계정을 다시 만드는 화면이 나온다.
@@ -37,6 +38,8 @@ object Done {
         sub: String,
         button: String,
         chip: Chip? = null,
+        top: Int = 186,
+        senior: Boolean = false,
         onNext: () -> Unit,
     ): LinearLayout {
         Step.bind(
@@ -49,6 +52,9 @@ object Done {
             button = button,
             onNext = onNext,
         )
+        // 어르신 규격(버튼 66)은 여기서 건다. [Step.senior]가 몸통의 위 여백을 자기 값으로
+        // 되돌리므로 [top]을 세우기 **전에** 불러야 한다 — 뒤에 부르면 체크가 제자리를 잃는다
+        if (senior) Step.senior(a)
 
         // 뼈대만 빌려 쓰고 위쪽 슬롯은 전부 감춘다
         a.findViewById<View>(R.id.appbar).visibility = View.GONE
@@ -58,7 +64,7 @@ object Done {
         a.findViewById<View>(R.id.content).setPadding(dp(a, 24), 0, dp(a, 24), 0)
 
         val body = a.findViewById<LinearLayout>(R.id.body)
-        (body.layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, 188)   // 시안 체크 y=232
+        (body.layoutParams as LinearLayout.LayoutParams).topMargin = dp(a, top)
         body.gravity = Gravity.CENTER_HORIZONTAL
 
         body.addView(ImageView(a).apply {
