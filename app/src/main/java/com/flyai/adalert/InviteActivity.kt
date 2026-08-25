@@ -82,6 +82,8 @@ class InviteActivity : Activity() {
                         stateHint.text = error
                     } else {
                         code = c; pin = p; showCode()
+                        // 계정이 방금 생겼다 — 01-2의 이름을 이제야 프로필로 세울 수 있다
+                        Family.claimProfile(this, Family.ROLE_GUARDIAN)
                     }
                 }
             }

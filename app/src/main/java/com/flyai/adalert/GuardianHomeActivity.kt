@@ -48,6 +48,15 @@ class GuardianHomeActivity : Activity() {
 
     /** 어르신 이름 + 마지막으로 그린 기록 — 이름이 늦게 도착하면 다시 그린다 */
     private var seniorName: String? = null
+
+    /**
+     * 프로필을 한 번이라도 읽었는가.
+     *
+     * 기록([Family.loadEvents])과 프로필([Family.profiles])이 각자 돌아와서, 프로필이
+     * 오기 전에 그리면 연결된 가족도 잠깐 「연결 전」으로 보인다. 누가 들어와 있는지
+     * 알기 전에는 어느 홈인지 정하지 않는다.
+     */
+    private var profilesKnown = false
     private var lastEvents: List<Family.Event> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,18 +113,26 @@ class GuardianHomeActivity : Activity() {
         header.addView(hello)
 
         Family.profiles { all ->
-            val me = Family.current(this)?.name ?: all.firstOrNull { !it.isSenior }?.name
+            // 프로필이 아직 없어도 이름은 이 폰에 있다 — 01-2에서 받아 [NameActivity]에
+            // 넣어 둔 그 이름이다. 프로필은 가족이 만들어질 때(P05) 세워지므로, 그 전에
+            // 홈에 들르면 서버에는 아무것도 없다. 그렇다고 「안녕하세요」에서 멈추면
+            // 방금 이름을 적은 사람에게 앱이 그것을 잊은 것처럼 보인다
+            val me = Family.current(this)?.name
+                ?: all.firstOrNull { !it.isSenior }?.name
+                ?: NameActivity.savedName(this).ifBlank { null }
             val senior = all.firstOrNull { it.isSenior }?.name
             runOnUiThread {
                 hello.text = if (me != null) "안녕하세요, ${me}님" else "안녕하세요"
                 avatar.text = me?.take(1) ?: ""
                 seniorName = senior
+                profilesKnown = true
                 draw(lastEvents)
             }
         }
     }
 
     private fun draw(all: List<Family.Event>) {
+        if (!profilesKnown) return
         val body = findViewById<LinearLayout>(R.id.body)
         body.removeAllViews()
 
@@ -125,8 +142,13 @@ class GuardianHomeActivity : Activity() {
         }.time
         val today = all.filter { it.at?.after(from) == true }
 
-        // 연결 전에는 아래 세 카드가 말할 것이 없다 — 시안 E02도 연결 안내만 보여 준다
-        if (Family.familyId == null) {
+        // 연결 전에는 아래 세 카드가 말할 것이 없다 — 시안 E02도 연결 안내만 보여 준다.
+        //
+        // 묻는 것은 **어르신 폰이 들어왔는가**다. [Family.familyId]로 물으면 안 된다 —
+        // 이름과 달리 그것은 로그인 계정의 uid라 01(계정 만들기)을 지나는 순간 값이
+        // 생긴다. 그걸 기준으로 삼는 동안 갓 가입한 보호자도 곧장 메인 홈으로 가서
+        // E02(보호자 시작 홈)를 아무도 보지 못했다
+        if (seniorName == null) {
             body.addView(notLinkedCard())
             body.addView(Home.label(this, "가족 연결은 이렇게 진행돼요", 15f).apply {
                 typeface = Look.medium(this@GuardianHomeActivity)

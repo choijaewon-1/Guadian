@@ -57,14 +57,19 @@ class LoginActivity : Activity() {
                     // 역할을 골라서 온 어르신 폰 → 준비 화면(S01).
                     // 그냥 연결만 하러 온 경우 → 프로필 고르기.
                     val senior = intent.getStringExtra("role") == Family.ROLE_SENIOR
-                    startActivity(
-                        Intent(
-                            this,
-                            if (senior) SeniorSetupActivity::class.java
-                            else ProfileActivity::class.java
+                    // 이 폰이 가족에 들어온 지금이 01-2의 이름을 세울 수 있는 첫 순간이다.
+                    // 프로필을 고르러 가는 경우는 그 화면이 알아서 하므로 건드리지 않는다
+                    val go = {
+                        startActivity(
+                            Intent(
+                                this,
+                                if (senior) SeniorSetupActivity::class.java
+                                else ProfileActivity::class.java
+                            )
                         )
-                    )
-                    finish()
+                        finish()
+                    }
+                    if (senior) Family.claimProfile(this, Family.ROLE_SENIOR) { go() } else go()
                 } else msg.text = error
             }
         }
