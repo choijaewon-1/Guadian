@@ -53,8 +53,6 @@ class SerpBadgeOverlay(private val context: Context) {
          * 신호등 색, 현재는 광고 쪽과 한 세트 필요. 등급 색 정보 유지, **그리는 쪽만** 교체.
          */
         const val DANGER = "#E01F26"   // 피그마 v2 빨강
-        /** 주의(주황) 테두리 — 광고 테두리의 `Look.WARN`과 같은 값 */
-        val WARN = Color.parseColor("#FF8A1F")   // 피그마 v2 주황
 
         /** 등급 알약 — 광고 배지와 같은 규격 (`AdDetectService.BADGE_H`·`BADGE_INSET`) */
         const val CHIP_H = 31
@@ -168,9 +166,9 @@ class SerpBadgeOverlay(private val context: Context) {
      * 딱 맞춰 떠 있어서, 안에 줄을 더하면 결과의 마지막 줄을 덮는다. 이유는 시트가 말한다.
      */
     private fun markView(grade: RiskGrade): View {
-        val color = if (grade == RiskGrade.HIGH) Color.parseColor(DANGER) else WARN
+        val color = Color.parseColor(DANGER)
         val chip = TextView(context).apply {
-            text = if (grade == RiskGrade.HIGH) "위험" else "주의"
+            text = "위험"
             textSize = CHIP_TEXT_SP
             gravity = Gravity.CENTER
             includeFontPadding = false

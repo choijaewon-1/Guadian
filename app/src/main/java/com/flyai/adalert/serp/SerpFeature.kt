@@ -51,10 +51,16 @@ class SerpFeature(
     private val service: AccessibilityService,
     scope: CoroutineScope,
     /**
-     * 최고 위험([RiskGrade.HIGH]) 판정이 새 호스트에서 나올 때마다 한 번 호출.
-     * 서비스의 원격 승격(SEARCH_RISK_DETECTED)용. 호스트 전달 없음
+     * 어르신이 위험한 검색 결과를 **눌렀을 때** 호출.
+     *
+     * 판정이 내려진 것만으로는 호출되지 않는다 — 위험한 줄이 섞인 검색 결과는 흔하고
+     * 어르신은 대개 누르지 않고 지나간다. 화면에 떴다는 이유로 매번 올리면 스크롤 한
+     * 번에 보호자 폰이 울려 결국 알림 자체가 꺼진다. 올릴 사실은 "눌렀다" 쪽이다.
+     *
+     * 누른 뒤에 들어가지는 못한다 — 관문이 나가는 길만 준다([SerpGuard]). 호스트 전달
+     * 없음: 어르신이 무엇을 검색했고 무엇을 눌렀는지는 기기 밖으로 내보내지 않는다
      */
-    onHighRisk: () -> Unit = {}
+    onRiskTapped: () -> Unit = {}
 ) {
 
     companion object {
@@ -80,7 +86,7 @@ class SerpFeature(
         SerpRiskEngine(RuleOnlyClassifier)
     }
 
-    private val tracker = SerpTracker(service, scanner, engine, overlay, scope, onHighRisk)
+    private val tracker = SerpTracker(service, scanner, engine, overlay, scope, onRiskTapped)
 
     /**
      * 지금 화면이 검색 결과 화면인지. 서비스가 도메인 대조(UrlGuard)를 건너뛸 때 참조 —

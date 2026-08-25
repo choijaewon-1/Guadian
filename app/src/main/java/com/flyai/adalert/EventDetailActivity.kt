@@ -3,6 +3,7 @@ package com.flyai.adalert
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -24,6 +25,14 @@ import java.util.Locale
  * 확실한 것만 채우고 나머지 시각은 비운다. 시안처럼 모든 줄에 그럴듯한 시각을 넣으면
  * 기록에 없는 것을 있는 것처럼 보이게 만든다.
  *
+ * ## 알림에서 바로 들어오는 길
+ * 보호자 폰의 알림은 기록 **이름 하나**만 싣는다([PushService]). 목록을 거쳐 온 경우와
+ * 달리 화면에 그릴 값이 없으므로, 이름만 있으면 먼저 그 기록을 읽어 온 뒤 그린다.
+ * 읽지 못하면(지워졌거나 연결이 끊겼거나) 목록으로 보낸다 — 빈 상세를 띄우는 것보다 낫다.
+ *
+ * 이때 「반복해서 위험이 발생한 출처」 칸은 나오지 않는다. 그 값은 목록이 여러 기록을
+ * 세어 만드는 것이라 기록 한 줄에는 없다. 없는 것을 그럴듯하게 채우지 않는다.
+ *
  * ## 버튼이 시안보다 하나 많다
  * 시안의 버튼은 「OO님께 바로 연락하기」 하나지만, 목록(07G)이 「확인 필요 / 확인 완료」로
  * 나뉘므로 **확인 표시를 남길 자리**가 어디든 있어야 한다. 그 자리를 여기 둔다 —
@@ -34,6 +43,8 @@ class EventDetailActivity : Activity() {
     private val hhmm = SimpleDateFormat("a h:mm", Locale.KOREA)
 
     private companion object {
+        const val TAG = "EventDetail"
+
         /** 시안 08G Card/EventHead — 등급마다 [바탕, 막대·알약, 글자] 한 벌 */
         val HIGH = Triple(Look.DANGER_TINT, Look.DANGER, "#A11419")
         val MEDIUM = Triple(Look.WARN_TINT, Look.WARN, "#8A4A00")
@@ -49,6 +60,36 @@ class EventDetailActivity : Activity() {
         setContentView(R.layout.activity_event_detail)
         Insets.apply(this)
 
+        // 알림에서 들어온 경우 — 이름만 있고 나머지는 없다. 읽어서 채운 뒤 그린다
+        val pending = intent.getStringExtra("eventId").orEmpty()
+        if (pending.isNotEmpty() && intent.getStringExtra("id").isNullOrEmpty()) {
+            Family.event(pending) { event ->
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (event == null) {
+                        Log.w(TAG, "알림이 가리키는 기록을 읽지 못했다 — 목록으로")
+                        startActivity(Intent(this, EventListActivity::class.java))
+                        finish()
+                        return@runOnUiThread
+                    }
+                    intent.putExtra("id", event.id)
+                        .putExtra("risk", event.risk)
+                        .putExtra("type", event.type)
+                        .putExtra("host", event.host)
+                        .putExtra("reason", event.reason)
+                        .putExtra("who", event.who)
+                        .putExtra("blocked", event.blocked)
+                        .putExtra("done", event.done)
+                        .putExtra("atMs", event.at?.time ?: 0L)
+                    render()
+                }
+            }
+            return
+        }
+        render()
+    }
+
+    private fun render() {
         val id = intent.getStringExtra("id").orEmpty()
         val risk = intent.getStringExtra("risk").orEmpty()
         val type = intent.getStringExtra("type").orEmpty()

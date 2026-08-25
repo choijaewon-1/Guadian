@@ -18,7 +18,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -34,17 +33,23 @@ import kotlin.math.hypot
  * (배지는 결과 열 칸 위 표시라 터치를 받으면 안전한 결과까지 탭 불가).
  * 따라서 **탭을 받는 창 별도** — 빨강 결과 위에만, 그 칸 크기로만 표시.
  *
- * ## 완전차단 아님 — 설명 후 선택
- * 빨강 광고: 터치 가드가 클릭 자체 차단. 검색 결과: **사용자가 직접 고른 것** —
- * 가려던 사람을 가두면 앱 이탈. 한 번 설명 후 계속 진행 시 그 결과만 관문 해제·통과.
+ * ## 나가는 길만 준다
+ * 한때는 주의(주황) 결과에 「그래도 보기」를 줬다. 주황이 사라지면서 그 선택지도 함께
+ * 걷었다 — 남은 것은 빨강뿐이고, 빨강은 들어가면 안 되는 곳이기 때문. 「가려던 사람을
+ * 가두면 앱 이탈」이라는 우려는 주황이 있을 때의 이야기였다.
  *
  * ## 생김새: 쉴드(Shield)와 동일
- * 아래에서 올라온 흰 시트, 손잡이 막대, 제목 한 줄, 설명, 근거 상자, 큰 버튼 둘.
+ * 아래에서 올라온 흰 시트, 손잡이 막대, 제목 한 줄, 설명, 근거 상자, 큰 버튼 하나.
  * 색·크기 값은 `Look`에서 **옮겨 적은 값**(참조 아님) — 패키지 밖 클래스 import 없음 원칙
  * ([SerpFeature] 참고). 저쪽 값 변경 시 수동 동기화 필요.
  */
 internal class SerpGuard(
     private val context: Context,
+    /**
+     * 어르신이 위험한 결과를 **누른 순간** 호출 — 그 결과의 호스트.
+     * 억제·전송 판단은 받는 쪽([SerpTracker])의 몫이고, 여기서는 사실만 알린다
+     */
+    private val onAlert: (String) -> Unit = {},
 ) {
 
     private companion object {
@@ -59,8 +64,6 @@ internal class SerpGuard(
          * 제목만 다르다 — 검색 결과는 광고가 아니라 "광고예요"가 사실과 어긋난다.
          * 값 자체는 옮겨 적은 것(패키지 밖 클래스 import 없음 원칙) — 저쪽이 바뀌면 수동 동기화
          */
-        const val WARN_TITLE = "주의가 필요한 검색 결과예요"
-        const val WARN_BODY = "돈이나 개인정보를 요구해요"
         const val BLOCK_TITLE = "위험한 접속을 막았어요"
         const val BLOCK_BODY = "사기나 앱 설치로 이어져요"
 
@@ -70,7 +73,6 @@ internal class SerpGuard(
         val SCRIM_BAND = Color.argb(89, 10, 12, 16)
         /** 강조선·칩 색. 차단은 주 버튼(`BUTTON_HIGH`)보다 밝은 값을 쓴다 */
         const val ACCENT_HIGH = "#FF3B3B"
-        const val ACCENT_WARN = "#FF8A1F"
         /** 차단의 주 버튼 바탕 */
         const val BUTTON_HIGH = "#E01F26"
         /** 칩 모서리 — 광고 테두리(`Look.AD_BORDER_RADIUS`)와 같은 값 */
@@ -84,10 +86,6 @@ internal class SerpGuard(
         const val REPLAY_WAIT_MS = 32L
         /** 재생이 끝난 뒤 관문을 다시 붙이기까지의 여유 */
         const val REPLAY_GAP_MS = 120L
-        /** 「그래도 보기」가 대신 눌러 주는 탭의 누름 시간 */
-        const val TAP_MS = 60L
-        /** 접근성 트리를 훑는 깊이 상한 — 무한 순회 방지 */
-        const val MAX_TREE_DEPTH = 40
 
         /**
          * 설명 시트 자동 종료 상한 (안전핀).
@@ -128,8 +126,6 @@ internal class SerpGuard(
 
     private data class Guard(val host: String, val rect: Rect, val verdict: SerpVerdict) {
         val key: String get() = "$host@${rect.left},${rect.top},${rect.width()},${rect.height()}"
-        /** 빨강 = 차단(나가는 길만), 주황 = 주의(그래도 보기 가능). spec.md 3 */
-        val blocked: Boolean get() = verdict.grade == RiskGrade.HIGH
     }
 
     private fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
@@ -318,6 +314,9 @@ internal class SerpGuard(
     private fun openSheet(guard: Guard) {
         if (sheet != null) return
         Log.i(SERP_TAG, "serp 관문 탭 host=${guard.host}")
+        // 여기서 끝난다 — 시트가 나가는 길만 주므로 "눌렀지만 들어가지 못했다"가 이
+        // 자리에서 확정. 시트를 못 띄워도 관문이 터치를 이미 삼켰으므로 사실은 같다
+        onAlert(guard.host)
 
         val root = FrameLayout(context).apply {
             setBackgroundColor(SCRIM_BAND)
@@ -365,7 +364,7 @@ internal class SerpGuard(
             Gravity.CENTER
         )
 
-        val accent = if (guard.blocked) ACCENT_HIGH else ACCENT_WARN
+        val accent = ACCENT_HIGH
 
         // 상태색 강조선 — 밴드 맨 위 가로 꽉 참
         addView(accentLine(guard))
@@ -386,20 +385,20 @@ internal class SerpGuard(
         // 픽토 — 주의는 삼각형이라 같은 상자에서 작게 보여 키운 값 (이슈 #35)
         content.addView(ImageView(context).apply {
             setImageDrawable(context.getDrawable(
-                if (guard.blocked) R.drawable.ic_ov_blocked else R.drawable.ic_ov_warning
+                R.drawable.ic_ov_blocked
             ))
             // **높이는 두 화면 같게** — 밴드 높이가 어긋나면 같은 앱의 같은 종류 화면이
             // 서로 다른 자리에 뜬다. 폭만 도형 비율대로 다르다 (삼각 108 · 원 88).
             // 삼각형 도형의 여백은 ic_ov_warning.xml에서 잘라 냈다 (이슈 #35)
             layoutParams = LinearLayout.LayoutParams(
-                dp(if (guard.blocked) 88 else 108), dp(88)
+                dp(88), dp(88)
             )
         })
 
         // 상태 칩 — 광고 테두리의 파란 「광고」 배지와 **같은 모양·글씨체**, 색만 상태색
         // (15 Medium · 모서리 6 · 좌우 16 · 높이 31)
         content.addView(TextView(context).apply {
-            text = if (guard.blocked) "차단" else "주의"
+            text = "차단"
             textSize = 15f
             includeFontPadding = false
             gravity = Gravity.CENTER
@@ -416,7 +415,7 @@ internal class SerpGuard(
         })
 
         content.addView(TextView(context).apply {
-            text = if (guard.blocked) BLOCK_TITLE else WARN_TITLE
+            text = BLOCK_TITLE
             textSize = 24f
             letterSpacing = -0.015f
             includeFontPadding = false
@@ -428,7 +427,7 @@ internal class SerpGuard(
         })
 
         content.addView(TextView(context).apply {
-            text = if (guard.blocked) BLOCK_BODY else WARN_BODY
+            text = BLOCK_BODY
             textSize = 16f
             letterSpacing = -0.015f
             includeFontPadding = false
@@ -438,123 +437,24 @@ internal class SerpGuard(
             layoutParams = wide().apply { topMargin = dp(8) }
         })
 
-        // 버튼 — 차단은 나가는 길만. 주의만 '그래도 보기'
+        // 버튼 — 나가는 길만. 둘로 나뉘어 있던 자리를 하나가 가로로 다 쓴다
         content.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
             ).apply { topMargin = dp(24) }
-            val main = if (guard.blocked) BUTTON_HIGH else ACCENT_WARN
-            addView(bandButton("돌아가기", main, filled = true) {
+            addView(bandButton("돌아가기", BUTTON_HIGH, filled = true) {
                 Log.i(SERP_TAG, "serp 시트 닫힘 — 사용자가 '돌아가기'")
                 closeSheet()
-            }, LinearLayout.LayoutParams(0, dp(52), if (guard.blocked) 1f else 202f))
-            if (!guard.blocked) addView(bandButton("그래도 보기", main, filled = false) {
-                Log.i(SERP_TAG, "serp '그래도 보기' — 바로 열기 host=${guard.host}")
-                closeSheet()
-                openNow(guard)
-            }, LinearLayout.LayoutParams(0, dp(52), 126f).apply { leftMargin = dp(14) })
+            }, LinearLayout.LayoutParams(0, dp(52), 1f))
         })
-    }
-
-    /**
-     * 「그래도 보기」 — 그 결과를 **지금 연다.**
-     *
-     * 종전에는 시트만 닫고 관문만 풀어서 사용자가 한 번 더 눌러야 들어갔다. 설명을 읽고
-     * 가겠다고 정한 사람에게 같은 동작을 두 번 요구하는 셈이라, 여기서 대신 눌러 준다.
-     *
-     * 주소를 직접 열지 않고 **탭을 재생**하는 이유 — 크롬이 원래 그 결과를 눌렀을 때 하던
-     * 동작(리다이렉트·새 탭 여부·히스토리)을 그대로 타게 하려는 것. 주소를 우리가 열면
-     * 그 경로가 달라진다.
-     *
-     * 통과를 기억하지 않는다. 나갔다 와서 같은 결과를 다시 누르면 쉴드가 다시 뜬다 —
-     * 허락은 이 한 번뿐.
-     */
-    private fun openNow(guard: Guard) {
-        val panel = panels.remove(guard.key)
-        panel?.let { runCatching { windowManager.removeView(it) } }
-        guarded = guarded.filterNot { it.key == guard.key }
-        // 창이 실제로 걷힐 때까지 기다린다. 남아 있으면 재생한 탭을 관문이 그대로 되먹는다.
-        // 다음 스캔이 관문을 다시 붙이는 것도 이 시간만큼 막는다
-        replayUntil = SystemClock.uptimeMillis() + REPLAY_WAIT_MS + TAP_MS + REPLAY_GAP_MS
-        handler.postDelayed({ tapAt(guard) }, REPLAY_WAIT_MS)
-    }
-
-    /** 그 자리를 눌러 준다. 누르기 전에 아직 그 결과가 맞는지 확인한다. [openNow] 참조 */
-    private fun tapAt(guard: Guard) {
-        val service = context as? AccessibilityService
-        if (service == null) {
-            Log.w(SERP_TAG, "serp 탭 재생 불가 — 서비스 컨텍스트가 아니다")
-            return
-        }
-        val x = guard.rect.exactCenterX()
-        val y = guard.rect.exactCenterY()
-        if (!stillThere(service, guard.host, x.toInt(), y.toInt())) {
-            Log.w(SERP_TAG, "serp 탭 재생 취소 — 그 자리가 ${guard.host}가 아니다")
-            return
-        }
-        val maxX = context.resources.displayMetrics.widthPixels - 1f
-        val maxY = context.resources.displayMetrics.heightPixels - 1f
-        val path = Path().apply { moveTo(x.coerceIn(0f, maxX), y.coerceIn(0f, maxY)) }
-        val ok = runCatching {
-            service.dispatchGesture(
-                GestureDescription.Builder()
-                    .addStroke(GestureDescription.StrokeDescription(path, 0L, TAP_MS))
-                    .build(),
-                null, null
-            )
-        }.getOrDefault(false)
-        Log.i(SERP_TAG, "serp 탭 재생 ${if (ok) "성공" else "실패"} (${x.toInt()},${y.toInt()})")
-    }
-
-    /**
-     * 재생할 자리에 **아직 그 결과가 있는지** 확인.
-     *
-     * 시트가 떠 있는 동안 페이지가 밀릴 수 있다 — 쓸어넘김 관성이 남아 있거나, 늦게 뜬
-     * 광고가 위를 밀거나. 그러면 기억해 둔 좌표에 다른 결과가 와 있고, 그대로 누르면
-     * **허락한 곳이 아닌 데로** 들어간다. 보호 앱에서 그건 아무것도 안 하는 것보다 나쁘다.
-     *
-     * 확인 방법 — 그 점을 품은 가장 안쪽 누를 수 있는 칸을 찾고, 그 칸의 글자 어딘가에
-     * 호스트가 그대로 있는지 본다. 구글 검색 결과는 칸 안에 주소를 글자로 표시한다.
-     */
-    private fun stillThere(service: AccessibilityService, host: String, x: Int, y: Int): Boolean =
-        runCatching {
-            val root = service.rootInActiveWindow ?: return false
-            val card = cardAt(root, x, y, 0) ?: return false
-            textOf(card, 0, StringBuilder()).contains(host)
-        }.getOrDefault(false)
-
-    /**
-     * 점을 품은 **결과 칸**. [SerpScanner]가 칸을 고르는 기준과 같게 — 누를 수 있고
-     * 손끝보다 큰 노드 중 **가장 바깥**. 가장 안쪽을 잡으면 주소 글자가 들어 있지 않은
-     * 작은 요소가 잡혀 확인이 늘 실패한다(실기기에서 그렇게 터뜨렸다).
-     */
-    private fun cardAt(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): AccessibilityNodeInfo? {
-        if (depth > MAX_TREE_DEPTH) return null
-        val bounds = Rect().also { node.getBoundsInScreen(it) }
-        if (!bounds.contains(x, y)) return null
-        if (node.isClickable && bounds.height() >= dp(MIN_GUARD_DP)) return node
-        for (i in 0 until node.childCount) {
-            val deeper = cardAt(node.getChild(i) ?: continue, x, y, depth + 1)
-            if (deeper != null) return deeper
-        }
-        return null
-    }
-
-    /** 노드 아래 모든 글자를 이어 붙인다 */
-    private fun textOf(node: AccessibilityNodeInfo, depth: Int, out: StringBuilder): String {
-        if (depth > MAX_TREE_DEPTH) return out.toString()
-        node.text?.let { out.append(it).append(' ') }
-        node.contentDescription?.let { out.append(it).append(' ') }
-        for (i in 0 until node.childCount) textOf(node.getChild(i) ?: continue, depth + 1, out)
-        return out.toString()
     }
 
     /** 밴드 위·아래를 잇는 상태색 줄 */
     private fun accentLine(guard: Guard) = View(context).apply {
-        setBackgroundColor(color(if (guard.blocked) ACCENT_HIGH else ACCENT_WARN))
+        setBackgroundColor(color(ACCENT_HIGH))
         layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(if (guard.blocked) 6 else 5)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(6)
         )
     }
 

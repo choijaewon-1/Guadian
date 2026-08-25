@@ -47,8 +47,18 @@ class HttpJudge : Judge {
          * 서버가 모든 가족의 기록을 읽을 자격을 갖게 됨 → 그 자격 자체를 만들지 않음.
          * 실패 시 조용히 무시 — 기록은 이미 파이어베이스에 저장, 보호자가 앱을 열면
          * 알림 없이도 표시.
+         *
+         * 글은 조각으로 보냄. 서버가 문장을 합치면 보호자 폰이 그 결과를 그대로 그릴
+         * 수밖에 없어, 알림 모양을 바꾸려면 서버를 배포해야 함. 조각으로 넘기면 모양은
+         * [PushService]의 몫으로 남음.
+         *
+         * @param tag 알림 줄의 이름표. 같은 이름표면 새 줄이 아니라 **그 줄이 갱신**
+         * @param eventId 이 알림이 가리키는 기록. 비어 있으면 보호자 폰이 목록을 연다
          */
-        fun notify(token: String, title: String, body: String) {
+        fun notify(
+            token: String, tag: String, title: String,
+            line1: String, line2: String, eventId: String,
+        ) {
             Thread {
                 runCatching {
                     val conn = URL("$BASE_URL/notify").openConnection() as HttpURLConnection
@@ -61,8 +71,11 @@ class HttpJudge : Judge {
                         it.write(
                             JSONObject()
                                 .put("token", token)
+                                .put("tag", tag)
                                 .put("title", title)
-                                .put("body", body)
+                                .put("line1", line1)
+                                .put("line2", line2)
+                                .put("eventId", eventId)
                                 .toString().toByteArray()
                         )
                     }

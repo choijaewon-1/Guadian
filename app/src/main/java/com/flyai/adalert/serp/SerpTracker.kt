@@ -56,35 +56,40 @@ class SerpTracker(
     private val overlay: SerpBadgeOverlay,
     private val scope: CoroutineScope,
     /**
-     * 최고 위험([RiskGrade.HIGH]) 판정이 **처음 보는 호스트에서 나온 판정 회차마다
-     * 한 번** 호출. 한 화면에 위험 결과가 몇 개든 호출은 한 번 — 이 콜백은 호스트·URL을
-     * 넘기지 않으므로(승격 이벤트에 어르신이 본 것을 싣지 않는다는 원격 기록 원칙,
-     * 호출부 참고) 건수를 알려도 받는 쪽이 쓸 정보는 늘지 않고 같은 알림만 여러 줄.
-     * 이미 승격한 호스트로는 재호출 없음
+     * 어르신이 위험한 검색 결과를 **눌렀을 때** 호출. 그 순간을 아는 것은
+     * 관문([SerpGuard])이므로 이 클래스는 전달만 한다.
+     *
+     * 판정이 내려진 것만으로는 호출하지 않는다 — 지나친 위험까지 올리면 보호자 폰이
+     * 하루에도 여러 번 울려 결국 알림이 꺼진다.
+     *
+     * 콜백에 호스트는 싣지 않는다. 같은 결과의 반복 탭은 [ALERT_REPEAT_MS] 동안
+     * 억제 — [onGuardAlert] 참고
      */
-    private val onHighRisk: () -> Unit = {}
+    private val onRiskTapped: () -> Unit = {}
 ) {
 
     companion object {
         /**
          * **화면에 그릴 등급.** 이 한 곳이 등급 필터의 전부.
          *
-         * 빨강([RiskGrade.HIGH])·주황([RiskGrade.MEDIUM]) 표시. 초록(안전)은 표시 없음 —
+         * 빨강([RiskGrade.HIGH])만 표시. 초록(안전)·주황(주의)은 표시 없음 —
          * 결과 열 칸에 전부 뭔가 붙으면 가장 위험한 한 칸이 그 속에 매몰.
          *
-         * 처음에는 빨강만 표시. 그런데 실기기(2026-08-19, "티비 다시보기")에서
-         * `결과=2 {상=1, 중=1}` 인데 테두리는 하나만 — 주의 등급 결과는 판정이 나와
-         * 있는데도 화면에 표시 전무. 사용자에게는 "위험한 곳이 둘인데 하나만 잡는다"로
-         * 보임. 안 그리는 것과 없는 것의 구분 불가가 문제였으므로 주황 복원.
+         * ## 주황을 뺀 이유
+         * 한때 주황도 그렸다. 실기기에서 "위험한 곳이 둘인데 하나만 잡는다"로 보였기
+         * 때문인데, 그 대가로 **어르신이 색을 판단해야 하는 화면**이 됐다. 빨강은
+         * 들어가면 안 되는 곳, 주황은 조심해서 들어가도 되는 곳 — 그 구분을 어르신에게
+         * 맡기는 것이 이 앱이 하려던 일과 반대였다. 위험하면 빨강 하나로 말하고,
+         * 그 정도가 아니면 아무 말도 하지 않는다.
          *
-         * **표시 등급이지 차단 등급 아님.** 누르면 설명을 띄우는 관문([SerpGuard])은
-         * 여전히 빨강에만 적용 (redraw 참고).
+         * 판정 자체는 그대로다. 주황 등급([RiskGrade.MEDIUM])은 여전히 매겨지고 로그에도
+         * 남는다 — 표시하지 않을 뿐이다. 임계값을 조정할 때 근거가 필요하기 때문.
          *
-         * 초록을 끄면 **"표시 없음"이 안전인지 미확인인지 구분 불가.** 원래 이 기능은
-         * 그 둘을 색으로 분리 ([RiskGrade.UNKNOWN] 주석 참고). 그래서 필터를 분기 안에
-         * 흩뿌리지 않고 여기 하나로 집중
+         * 초록을 끄는 이유는 다르다 — **"표시 없음"이 안전인지 미확인인지 구분 불가**.
+         * 원래 이 기능은 그 둘을 색으로 분리 ([RiskGrade.UNKNOWN] 주석 참고). 그래서
+         * 필터를 분기 안에 흩뿌리지 않고 여기 하나로 집중
          */
-        val SHOWN_GRADES = setOf(RiskGrade.HIGH, RiskGrade.MEDIUM)
+        val SHOWN_GRADES = setOf(RiskGrade.HIGH)
 
         /**
          * 결과가 안 보여도 배지를 붙잡는 시간.
@@ -97,6 +102,18 @@ class SerpTracker(
          *  저쪽이 바뀌면 여기도 수동으로 맞출 것)
          */
         const val CLEAR_DELAY_MS = 700L
+
+        /**
+         * 같은 결과로 보호자 알림을 다시 올리기까지의 최소 간격.
+         *
+         * 관문 시트를 닫고 같은 칸을 또 누르는 일은 실제로 잦다("왜 안 열리지"). 그
+         * 반복을 그대로 올리면 보호자 폰에 같은 줄만 쌓인다. 반대로 영구 억제도 답이
+         * 아니다 — 내일 같은 곳을 또 누른다면 그건 알아야 할 일.
+         *
+         * 값은 spec.md Part 03의 검색 결과 억제 창(1분)과 같게 둔다. 받는 쪽([Family])도
+         * 같은 창을 갖고 있지만 그쪽은 호스트를 모르므로, 호스트별 판단은 여기서 한다
+         */
+        const val ALERT_REPEAT_MS = 60 * 1000L
 
         /**
          * 위치 갱신 최소 간격. 크롬은 스크롤 중 약 100ms마다 이벤트 전송 → 그보다 조금
@@ -182,7 +199,7 @@ class SerpTracker(
     private var emptySince = 0L
 
     /** 빨강 결과의 첫 탭을 대신 받아 설명을 띄우는 관문 */
-    private val guard = SerpGuard(context)
+    private val guard = SerpGuard(context, ::onGuardAlert)
 
     /** 마지막으로 읽은 검색어. 판별기에 문맥으로 전달 */
     private var query = ""
@@ -196,8 +213,27 @@ class SerpTracker(
     var isSerpScreen: Boolean = false
         private set
 
-    /** [onHighRisk]를 이미 부른 호스트들. 같은 호스트로 두 번 승격 없음 */
-    private val promotedHosts = mutableSetOf<String>()
+    /** 호스트별 마지막 알림 시각. [ALERT_REPEAT_MS] 안의 재발은 올리지 않는다 */
+    private val alertedAt = mutableMapOf<String, Long>()
+
+    /**
+     * 관문이 알려 온 탭 하나.
+     *
+     * 호스트는 **여기까지만** 온다 — 밖으로 나가는 것은 "눌렸다"는 사실뿐. 호스트를
+     * 받는 이유는 억제 판단 하나이고, 같은 화면의 다른 위험 결과는 별개 사건이므로
+     * 각자 한 번씩 올라간다.
+     */
+    private fun onGuardAlert(host: String) {
+        val now = SystemClock.uptimeMillis()
+        val last = alertedAt[host]
+        if (last != null && now - last < ALERT_REPEAT_MS) {
+            Log.i(SERP_TAG, "serp 보호자 알림 억제 — 같은 결과 재탭")
+            return
+        }
+        alertedAt[host] = now
+        Log.i(SERP_TAG, "serp 보호자 알림 — 위험 결과 탭")
+        onRiskTapped()
+    }
 
     /**
      * 이번 화면에서 실제로 내려진 판정. **[SerpRiskEngine]의 캐시와 일부러 다름.**
@@ -392,20 +428,11 @@ class SerpTracker(
                         .groupingBy { it.grade.grade }.eachCount()
             )
 
-            // 최고 위험 등급만 원격 승격 — 새로 확인된 호스트당 한 번.
-            // 호스트 자체는 기기 밖으로 나가지 않음 (promotedHosts는 로컬 기억)
-            val newlyHigh = outcome.results.zip(outcome.verdicts)
-                .filter { (_, v) -> v.grade == RiskGrade.HIGH }
-                .map { (r, _) -> r.host }
-                .filter { promotedHosts.add(it) }
-            if (newlyHigh.isNotEmpty()) {
-                Log.i(SERP_TAG, "serp 최고위험 ${newlyHigh.size}건 — 원격 승격")
-                // 몇 건이 나왔든 **한 번만** 호출. 예전에는 건수만큼 호출했는데,
-                // 이 콜백은 호스트를 넘기지 않으므로(승격에 어르신이 본 것을 싣지
-                // 않는다는 원칙) 받는 쪽에서는 똑같은 알림이 여러 줄로 누적될 뿐.
-                // 실측: 위험 결과 3개짜리 검색 한 번에 보호자 기록 4줄 생성
-                onHighRisk()
-            }
+            // 보호자 알림은 여기서 올리지 않는다. 판정이 내려졌다는 것은 "화면에 위험한
+            // 결과가 떠 있다"는 뜻일 뿐이고, 어르신은 대개 그것을 누르지 않고 지나간다 —
+            // 그때마다 올리면 스크롤 한 번에 보호자 폰이 울린다. 실측: 위험 결과 3개짜리
+            // 검색 한 번에 보호자 기록 4줄.
+            // 올릴 사실은 "눌렀다" 쪽이고, 그 순간은 관문이 안다 ([onGuardAlert])
 
             // 판정만 갱신, 좌표는 불변. 응답이 늦게 왔더라도 그 사이 스캔이 갱신해 둔
             // **지금의** anchors 위에 얹힘 — 버릴 이유 없음.
@@ -463,13 +490,9 @@ class SerpTracker(
         val marks = hot.map { (_, rect, verdict) -> rect to verdict }
         if (marks.isEmpty()) overlay.clear() else overlay.show(marks)
 
-        // 관문은 표시되는 등급 **전부**에 적용. 「그래도 보기」로 지나간 결과를 기억해
-        // 빼 두지 않는다 — 그러면 테두리는 그려져 있는데 아무것도 막지 않는 칸이 생겨,
-        // 보호받고 있다고 믿는 사람을 보호하지 않게 된다. 허락은 그 한 번뿐이고
-        // 통과는 [SerpGuard]가 그 자리에서 탭을 대신 눌러 끝낸다.
-        //
-        // 주황(주의)·빨강(위험) 둘 다 적용 (spec.md 3). 주의는 안내 뒤 그래도 보기
-        // 선택 가능, 위험은 차단이라 나가는 길만 존재 ([SerpGuard])
+        // 관문은 표시되는 등급 **전부**에 적용 — 지금은 빨강 하나뿐이다. 한 번 설명을
+        // 본 결과를 기억해 빼 두지 않는다. 그러면 테두리는 그려져 있는데 아무것도 막지
+        // 않는 칸이 생겨, 보호받고 있다고 믿는 사람을 보호하지 않게 된다
         guard.update(hot.filter { (_, _, verdict) -> verdict.grade in SHOWN_GRADES })
 
         // 무언가 그렸으면 자체 재확인 예약. 화면을 떠나는 순간에는 이벤트가 오지

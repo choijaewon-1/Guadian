@@ -11,11 +11,15 @@ import android.widget.LinearLayout
  * 시안은 두 구역이다 — '알림'(한 줄) · '접근성과 이동 보호'(세 줄). 네 스위치 모두 켜진 상태.
  *
  * ## 스위치가 실제로 하는 일
- * 값은 이 폰의 `settings` 저장소에 그대로 적힌다. 그중 지금 동작까지 이어지는 것은
- * **투터치**뿐([AdDetectService.twoTouchOn])이고, 큰 글씨·소리·즉시 알림은 아직 읽는 쪽이 없다.
+ * 값은 이 폰의 `settings` 저장소에 적힌다. 그중 지금 동작까지 이어지는 것은 **투터치**뿐이고
+ * ([AdDetectService.twoTouchOn]), 큰 글씨·소리·즉시 알림은 아직 읽는 쪽이 없다.
  * 그래도 적어 두는 이유는, 나중에 읽는 쪽이 생겼을 때 보호자가 고른 값이 남아 있어야 해서다.
  * 켜진 척하는 화면을 만들지 않으려고 "(준비 중)" 같은 덧말을 붙였던 적이 있는데,
  * 시안에 없는 글자가 늘 붙어 있게 되어 되돌렸다.
+ *
+ * 투터치는 여기가 **보호자 폰**이라는 점이 걸린다 — 실제로 그 값을 쓰는 것은 어르신 폰이다.
+ * 그래서 가족 문서에도 함께 올린다 ([Family.saveTwoTouch]). 연결 전이라면 이 폰에만 남고,
+ * 연결된 뒤 이 화면에서 다시 저장하면 그때 넘어간다.
  */
 class NotifyActivity : Activity() {
 
@@ -30,8 +34,11 @@ class NotifyActivity : Activity() {
     private fun get(key: String) =
         getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(key, true)
 
-    private fun put(key: String, on: Boolean) =
+    private fun put(key: String, on: Boolean) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(key, on).apply()
+        // 투터치를 쓰는 것은 어르신 폰이다. 이 폰에만 적으면 아무 일도 일어나지 않는다
+        if (key == KEY_TWOTOUCH) Family.saveTwoTouch(this, on)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

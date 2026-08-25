@@ -632,8 +632,12 @@ def health():
 
 class NotifyIn(BaseModel):
     token: str          # 받는 폰의 FCM 등록 토큰 (앱이 파이어베이스에서 읽어 전송)
+    tag: str = "guardian"   # 알림 줄의 이름표. 같으면 새 줄이 아니라 그 줄이 갱신된다
     title: str
-    body: str
+    line1: str = ""     # 누구·무슨 유형·어디
+    line2: str = ""     # 판정 이유 그대로
+    eventId: str = ""   # 이 알림이 가리키는 기록. 비면 보호자 폰이 목록을 연다
+    body: str = ""      # 옛 앱 호환. line1이 비었을 때만 쓴다
 
 
 def _sa_path() -> str | None:
@@ -679,10 +683,21 @@ def notify(body: NotifyIn) -> dict:
         r = requests.post(
             f"https://fcm.googleapis.com/v1/projects/{project}/messages:send",
             headers={"Authorization": f"Bearer {access}"},
+            # notification이 아니라 data로 보낸다. notification 페이로드는 앱이
+            # 백그라운드일 때 안드로이드가 직접 트레이에 그리고 앱의 수신 코드를
+            # 부르지 않는다 — 채널·이름표·이동 경로가 통째로 무시되는데, 하필 그
+            # 상황이 알림이 필요한 유일한 상황이다. data만 실으면 앱이 깨어나 직접 그린다
+            # (앱 쪽: PushService).
             json={
                 "message": {
                     "token": body.token,
-                    "notification": {"title": body.title, "body": body.body},
+                    "data": {
+                        "tag": body.tag,
+                        "title": body.title,
+                        "line1": body.line1 or body.body,
+                        "line2": body.line2,
+                        "eventId": body.eventId,
+                    },
                     "android": {"priority": "high"},
                 }
             },

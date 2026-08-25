@@ -14,26 +14,26 @@ import android.widget.TextView
 /**
  * 알림 범위와 보호 (피그마 v2 · 13G · 1039:206) — 보호자가 받을 알림과 이동 확인.
  *
- * 값은 이 폰에만 저장한다(`guardian_alerts` SharedPreferences). 「보호 설정 저장」을
- * 눌러야 반영되고 뒤로 가면 버린다 — 토글 하나 건드린 채 나갔을 때 저장됐는지
- * 헷갈리지 않도록 한 버튼으로 모았다.
+ * 「보호 설정 저장」을 눌러야 반영되고 뒤로 가면 버린다 — 토글 하나 건드린 채 나갔을 때
+ * 저장됐는지 헷갈리지 않도록 한 버튼으로 모았다.
+ *
+ * ## 값이 가족 문서로 가는 이유
+ * 정하는 사람과 쓰는 폰이 다르다. 「반복 위험 알림」은 여기서 정하지만 보낼지 말지는
+ * **어르신 폰**이 판단하고([Family.logEvent]), 「투터치」는 어르신 폰의 내 정보 화면에도
+ * 같은 줄이 있다. 이 폰에만 저장하던 동안에는 어느 쪽도 상대의 값을 볼 수 없어, 화면은
+ * 꺼져 있는데 동작은 그대로였다 ([Family.saveSettings] 참고).
+ *
+ * 화면을 열 때 가족 문서를 한 번 확인한다 — 어르신 폰에서 투터치를 바꿨을 수 있다.
  *
  * ## 「차단 알림」에 스위치가 없는 이유
  * 시안도 이 줄만 알약(「항상 켜짐」)이다. 고위험을 막았는데 아무에게도 알리지 않는 상태를
  * 만들 수 있으면, 그건 보호자가 끌 수 있는 설정이 아니라 앱이 하는 일을 껐다는 뜻이 된다.
  *
  * 허용 목록은 v2에서 별도 화면(13G-2)으로 나갔다 — [AllowListActivity].
- *
- * TODO: 알림 토글을 PushService의 알림 표시에 반영.
  */
 class AlertSettingsActivity : Activity() {
 
     companion object {
-        const val PREFS_ALERTS = "guardian_alerts"
-        const val KEY_HIGH = "high_risk"
-        const val KEY_REPEAT = "repeat_daily"
-        const val KEY_TWOTOUCH = "two_touch"
-
         const val PREFS_ALLOW = "allowlist"
         const val KEY_ITEMS = "items"
         /** 집합의 원소 한 줄: "이름<TAB>설명". 설명은 빈 값 가능 */
@@ -50,14 +50,19 @@ class AlertSettingsActivity : Activity() {
     private var repeat = true
     private var twoTouch = true
 
+    /** 가족 문서를 확인하는 동안 떠 있던 화면. 값이 달랐으면 그때 다시 그린다 */
+    private var watch: com.google.firebase.firestore.ListenerRegistration? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_alert_settings)
         Insets.apply(this)
 
-        val alerts = getSharedPreferences(PREFS_ALERTS, Context.MODE_PRIVATE)
-        repeat = alerts.getBoolean(KEY_REPEAT, true)
-        twoTouch = alerts.getBoolean(KEY_TWOTOUCH, true)
+        repeat = Family.repeatAlerts(this)
+        twoTouch = Family.twoTouch(this)
+        // 어르신 폰에서 투터치를 바꿨을 수 있다. 값이 달라지면 화면을 다시 그린다 —
+        // 토글은 만들 때 상태가 정해지므로 나중에 고쳐 끼우는 것보다 이쪽이 단순하다
+        watch = Family.watchSettings(this) { runOnUiThread { if (!isFinishing) recreate() } }
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
 
@@ -77,8 +82,10 @@ class AlertSettingsActivity : Activity() {
             setPadding(dp(20), dp(6), dp(20), dp(6))
             addView(row("차단 알림", "차단 즉시 보호자에게 알려드려요", alwaysChip()))
             addView(Row.divider(this@AlertSettingsActivity, 0))
+            // 판단 기준은 앱이 아니라 **사이트**다 ([Family.repeatVisit]) — 시안 문구를
+            // 그대로 두면 보호자가 앱 단위로 동작한다고 읽는다
             addView(row(
-                "반복 위험 앱 알림", "같은 앱에서 위험이 반복되면 알려드려요",
+                "반복 위험 알림", "같은 곳에서 반복되면 요약해서 알려드려요",
                 Step.toggle(this@AlertSettingsActivity, repeat) { repeat = it }
             ))
             addView(Row.divider(this@AlertSettingsActivity, 0))
@@ -109,12 +116,16 @@ class AlertSettingsActivity : Activity() {
         }
     }
 
+    override fun onDestroy() {
+        watch?.remove()
+        super.onDestroy()
+    }
+
     private fun save() {
-        getSharedPreferences(PREFS_ALERTS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_HIGH, true)
-            .putBoolean(KEY_REPEAT, repeat)
-            .putBoolean(KEY_TWOTOUCH, twoTouch)
-            .apply()
+        // 저장하면서 화면을 닫으므로, 이 순간의 스냅샷이 recreate()를 부르지 않도록 먼저 뗀다
+        watch?.remove()
+        watch = null
+        Family.saveSettings(this, repeat, twoTouch)
     }
 
     /** 시안 1039:206 — 끌 수 없는 줄의 알약 (#E8F0FF · 11.5 Bold #1F63E0 · r6) */

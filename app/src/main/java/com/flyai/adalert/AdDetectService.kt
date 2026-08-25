@@ -318,6 +318,7 @@ class AdDetectService : AccessibilityService() {
         /** 같은 파일로 다시 경고하지 않는 시간. 크롬은 진행률마다 알림 갱신 */
         const val APK_REPEAT_MS = 30_000L
 
+
         /**
          * 알림에서 읽은 파일 이름을 설치 화면에서 쓸 수 있는 시간.
          * 받자마자 누르는 것이 보통이라 넉넉히 잡되, 옛 이름이 엉뚱한 설치에 붙지 않게 기한 설정.
@@ -421,7 +422,26 @@ class AdDetectService : AccessibilityService() {
             onStay = {
                 pendingJudge?.let { handler.removeCallbacks(it) }
                 clickJudge?.cancel()
+                onShieldStay()
             },
+        )
+    }
+
+    /** 쉴드가 지금 덮고 있는 곳. 「그래도 보기」를 눌렀을 때 어디였는지 알기 위함 */
+    private var shieldHost: String? = null
+
+    /**
+     * ⑧⑨ 주의 안내를 **보고도** 「그래도 보기」로 들어갔다. 보호자에게 한 줄.
+     *
+     * 착지 판정 시점이 아니라 여기인 이유 — 안내를 보고 돌아간 사람과 그대로 간 사람은
+     * 다른 사건이고, 보호자가 알아야 할 것은 뒤쪽이다. 판정 기록은 이미 [report]가
+     * 남겨 두었으므로 여기서는 **알림용 한 줄**만 더한다 (spec.md Part 03 · 8·9).
+     */
+    private fun onShieldStay() {
+        Family.logEvent(
+            this, "MEDIUM", "주의 안내를 보고도 사이트로 들어갔습니다.",
+            shieldHost, blocked = false,
+            alert = Family.Alert.PROCEED
         )
     }
 
@@ -439,7 +459,7 @@ class AdDetectService : AccessibilityService() {
      * 사이트는 '확인 안 됨'으로 남아 아무것도 안 그림.
      */
     private val serp by lazy {
-        SerpFeature(this, serviceScope, onHighRisk = { onSearchRiskDetected() })
+        SerpFeature(this, serviceScope, onRiskTapped = { onSearchRisk() })
     }
 
     // ── 이식 기능 ② 고위험 광고 마스킹 ───────────────────────────────────────
@@ -464,7 +484,8 @@ class AdDetectService : AccessibilityService() {
         Log.i(TAG, "마스킹 막음 id=${id?.take(80)}")
         Family.logEvent(
             this, "HIGH", "위험하다고 확인된 광고를 눌렀습니다.",
-            id?.let { WebNode.hostOf(it) }, blocked = true
+            id?.let { WebNode.hostOf(it) }, blocked = true,
+            alert = Family.Alert.DOMAIN
         )
     }
 
@@ -705,8 +726,15 @@ class AdDetectService : AccessibilityService() {
                 registerReceiver(previewReceiver, preview)
             }
         }
+        // 보호자가 설정을 바꾼 순간 반영되어야 한다 — 앱을 다시 켤 때까지 기다리게 하면
+        // 껐다고 생각한 것이 계속 동작한다. 값 자체는 이 폰의 저장소에 거울로 남으므로
+        // ([Family.watchSettings]) 판정 시점에는 네트워크를 기다리지 않는다
+        settingsWatch = Family.watchSettings(this)
         Log.i(TAG, "service connected")
     }
+
+    /** 가족 보호 설정 구독. 서비스가 살아 있는 동안만 */
+    private var settingsWatch: com.google.firebase.firestore.ListenerRegistration? = null
 
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -975,10 +1003,11 @@ class AdDetectService : AccessibilityService() {
                     val host = WebNode.hostOf(AddressBar.urlOf(root)) ?: result.pageHost
                     Log.i(TAG, "다운로드 감지 name=$name from=${host ?: "모름"}")
                     handler.post { shield.showApkRisk(name, host) }
-                    // 차단 화면(돌아가기만)이 설치를 막으므로 blocked=true (이슈 #46)
+                    // 억제는 파일 이름 단위 — 진행률마다 갱신되는 알림이 같은 사건이다
                     Family.logEvent(
                         this, "HIGH", "출처를 알 수 없는 설치 파일을 내려받았습니다: $name",
-                        host, type = "apk", blocked = true
+                        host, type = "apk", blocked = true,
+                        alert = Family.Alert.APK_DOWNLOAD, alertKey = name
                     )
                 }
             }
@@ -1272,20 +1301,26 @@ class AdDetectService : AccessibilityService() {
             }
 
     /**
-     * ⑦ 검색 결과에서 최고 위험 발생. 보호자에게 한 줄 기록.
+     * ⑦ 어르신이 위험한 검색 결과를 **눌렀다.** 보호자에게 한 줄 기록.
      *
-     * 호스트를 싣지 않는 것은 원칙 — 어르신이 무엇을 검색했고 무엇을 봤는지는
-     * 보호자에게도 전송 안 함. 막은 것이 아니라 **알린 것**이라 blocked=false.
-     * 한 화면에 위험 결과가 몇 개든 [SerpFeature]가 회차당 한 번만 호출.
+     * 화면에 떠 있기만 한 위험은 기록하지 않는다. 검색 결과에 위험한 줄이 섞이는 것은
+     * 흔한 일이고 어르신은 대개 누르지 않고 지나가는데, 그때마다 올리면 스크롤 한 번에
+     * 보호자 폰이 울려 결국 알림 자체가 꺼진다. 올릴 만한 사실은 "눌렀다" 쪽이다.
+     *
+     * 관문이 나가는 길만 주므로 진행이 실제로 멈춘다 — blocked=true (이슈 #46 기준).
+     * 호스트를 싣지 않는 것은 원칙 — 어르신이 무엇을 검색했고 무엇을 눌렀는지는
+     * 보호자에게도 전송 안 함. 같은 결과의 반복 탭은 [SerpFeature]가 이미 걸러 낸 뒤라
+     * 여기까지 오지 않는다.
      */
-    private fun onSearchRiskDetected() {
+    private fun onSearchRisk() {
         Family.logEvent(
             this,
             risk = "HIGH",
-            reason = "검색결과에서 위험한 사이트를 발견했어요",
+            reason = "위험한 검색 결과를 눌렀지만 막았어요",
             host = null,
             type = "search",
-            blocked = false
+            blocked = true,
+            alert = Family.Alert.SEARCH,
         )
     }
 
@@ -1298,6 +1333,7 @@ class AdDetectService : AccessibilityService() {
         if (site != null && site == shieldDoneSite) return
         if (shield.isShowingFor(url)) return
         shieldDoneSite = site
+        shieldHost = WebNode.hostOf(url)
         hideControls()   // 쉴드가 덮는 동안에는 아래 "뒤로 가기" 막대 자리 없음
         serp.hide()      // 화면을 덮은 경고 위에 배지까지 겹치면 어느 것도 읽히지 않음
 
@@ -1485,9 +1521,12 @@ class AdDetectService : AccessibilityService() {
         // HIGH는 쉴드가 「돌아가기」만 주고 덮으므로 **진행되지 않은 것이 사실** —
         // blocked=true로 남긴다. MEDIUM은 사용자가 「그래도 보기」를 고를 수 있어 false.
         // 안 그러면 리포트가 "차단 0건" 아래 "고위험 N건 자동 차단"을 보여준다 (이슈 #46)
+        // 주의는 **기록만**. 안내를 본 것과 안내를 보고도 들어간 것은 다른 사건이라,
+        // 알림은 「그래도 보기」를 고른 순간에 나간다 ([onShieldStay])
         Family.logEvent(
             this, v.risk.name, v.reason, WebNode.hostOf(url), v.type,
-            blocked = v.risk == Risk.HIGH
+            blocked = v.risk == Risk.HIGH,
+            alert = if (v.risk == Risk.HIGH) Family.Alert.DOMAIN else null
         )
     }
 
@@ -2247,7 +2286,9 @@ class AdDetectService : AccessibilityService() {
         Log.i(TAG, "설치 경고 name=$shown from=${host ?: "모름"}")
         shield.showApkRisk(shown, host)
         Family.logEvent(
-            this, "HIGH", "출처를 알 수 없는 앱을 설치하려 했습니다: $shown", host, type = "apk"
+            this, "HIGH", "출처를 알 수 없는 앱을 설치하려 했습니다: $shown",
+            host, type = "apk", blocked = true,
+            alert = Family.Alert.APK_INSTALL, alertKey = shown
         )
     }
 
@@ -2323,7 +2364,8 @@ class AdDetectService : AccessibilityService() {
         // 우리가 막아도 "받았다"는 사실 자체가 알아야 할 일.
         Family.logEvent(
             this, "HIGH", "출처를 알 수 없는 설치 파일을 내려받았습니다: $name",
-            sourceHost(), type = "apk"
+            host, type = "apk", blocked = true,
+            alert = Family.Alert.APK_DOWNLOAD, alertKey = name
         )
     }
 
@@ -2339,10 +2381,9 @@ class AdDetectService : AccessibilityService() {
             // 보호자에게는 **막힌 것도** 알림 — 위험한 광고를 누를 뻔했다는 사실 자체가
             // 알아야 할 일이고, 실제로 도착하지 않았으니 이 경로 말고는 남을 곳이 없음.
             Family.logEvent(
-                this, mark as String,
-                if (mark == "HIGH") "위험하다고 확인된 광고를 눌렀습니다."
-                else "주의가 필요하다고 확인된 광고를 눌렀습니다.",
-                (id as? String)?.let { WebNode.hostOf(it) }, blocked = true
+                this, mark as String, "위험하다고 확인된 광고를 눌렀습니다.",
+                (id as? String)?.let { WebNode.hostOf(it) }, blocked = true,
+                alert = Family.Alert.DOMAIN
             )
             // 유형은 판정에 붙어 있는 값이라 여기(가드)서는 알 수 없음. 기록에는
             // "막았다"는 사실만 남고, 유형은 그 광고가 판정될 때 남은 기록에 있음.
@@ -2991,6 +3032,8 @@ class AdDetectService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        settingsWatch?.remove()
+        settingsWatch = null
         handler.removeCallbacksAndMessages(null)
         scanHandler.removeCallbacksAndMessages(null)
         trackHandler.removeCallbacksAndMessages(null)

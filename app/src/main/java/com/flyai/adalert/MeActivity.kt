@@ -465,11 +465,18 @@ class MeActivity : Activity() {
         })
     }
 
-    /** 켜고 끄는 줄. 값은 이 폰에만 저장 — 알림 방식은 폰마다 다를 수 있음 */
+    /**
+     * 켜고 끄는 줄. 값은 이 폰에만 저장 — 알림 방식은 폰마다 다를 수 있음.
+     *
+     * **투터치만 예외.** 보호자 화면([AlertSettingsActivity])에도 같은 줄이 있어서,
+     * 각자 자기 폰에만 두면 한쪽에서 끈 것이 다른 쪽 화면에는 켜진 채로 남는다.
+     * 그래서 이 값은 가족 문서에도 올린다 — 두 화면이 같은 값 하나를 만진다.
+     */
     private fun toggleRow(title: String, desc: String?, key: String) = row(
         title, desc,
         right = Step.toggle(this, prefs.getBoolean(key, true)) { on ->
             prefs.edit().putBoolean(key, on).apply()
+            if (key == "twotouch") Family.saveTwoTouch(this, on)
         }
     )
 
