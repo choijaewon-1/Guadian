@@ -204,7 +204,9 @@ class AllowListActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
         ).apply { topMargin = dp(12); bottomMargin = dp(4) }
         setOnClickListener {
-            findViewById<TextView>(R.id.text_note).text =
+            // 이 블록의 this는 방금 만든 TextView다. 그냥 findViewById를 부르면 화면이
+            // 아니라 **그 글자 상자 안**을 뒤져 null이 오고, 누르는 순간 앱이 죽는다
+            this@AllowListActivity.findViewById<TextView>(R.id.text_note).text =
                 "허용은 위험 기록에서 「항상 허용」을 눌러 추가해요\n" +
                 "이름을 손으로 적으면 오타 하나로 허용이 되지 않아요"
         }
