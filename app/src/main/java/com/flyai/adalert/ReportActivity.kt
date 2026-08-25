@@ -59,10 +59,6 @@ class ReportActivity : Activity() {
         Insets.apply(this)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
-        findViewById<ImageView>(R.id.btn_info).setOnClickListener {
-            findViewById<TextView>(R.id.text_sub).text =
-                "최근 7일의 기록을 세어 보여줍니다. 지난 7일과 견주어 좋아졌는지도 말해 줍니다."
-        }
         // 시안 11G-2 아래 버튼 '위험 앱 확인하기' — 기록 목록(07G)으로
         val open = findViewById<Button>(R.id.btn_events)
         Look.mintShadow(open)

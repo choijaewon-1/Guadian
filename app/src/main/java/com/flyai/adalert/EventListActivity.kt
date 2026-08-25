@@ -57,13 +57,6 @@ class EventListActivity : Activity() {
         list = findViewById(R.id.list_events)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
-        findViewById<ImageView>(R.id.btn_info).setOnClickListener {
-            // 시안(07G)에 부제 줄 없음 → 평소 숨김, 도움말 누를 때만 표시
-            findViewById<TextView>(R.id.text_sub).apply {
-                text = "위험·주의로 판정된 기록만 모입니다. 안전한 광고는 남기지 않습니다."
-                visibility = android.view.View.VISIBLE
-            }
-        }
         findViewById<Button>(R.id.btn_top).apply {
             setOnClickListener { openWorst() }
             Look.mintShadow(this)

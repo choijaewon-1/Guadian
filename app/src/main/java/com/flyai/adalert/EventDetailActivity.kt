@@ -66,10 +66,6 @@ class EventDetailActivity : Activity() {
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
         // 시안(08G): 감지 시각은 요약 카드 안. 제목 아래 줄은 도움말·오류 시에만 표시.
         val when_ = findViewById<TextView>(R.id.text_when)
-        findViewById<ImageView>(R.id.btn_info).setOnClickListener {
-            when_.text = "판정은 광고가 데려간 페이지를 읽고 내린 것입니다. ($time)"
-            when_.visibility = View.VISIBLE
-        }
 
         val body = findViewById<LinearLayout>(R.id.body)
 
