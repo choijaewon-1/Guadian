@@ -92,10 +92,14 @@ class GuardianHomeActivity : Activity() {
             textSize = 24f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.33f)
+            // 시안 「24/32」의 32는 줄 높이지 배수가 아니다. 한글의 자연 행높이가 이미
+            // 34.8이라 1.33을 곱하면 46이 되어 인사말 한 줄이 시안보다 14 두꺼워진다
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(Look.INK))
-            setPadding(0, dp(13), 0, 0)
+            // 시안은 인사말(92)을 「GuADian」 잉크 끝(79)에서 13 아래에 둔다. 그런데 우리
+            // 위 칸의 높이는 글자가 아니라 **아바타 40**이 정하므로, 같은 13을 주면 8 더
+            // 내려간다. 아바타는 오른쪽에 있어 시안에서도 인사말과 나란히 겹쳐 있다
+            setPadding(0, dp(5), 0, 0)
         }
         header.addView(hello)
 
@@ -208,7 +212,11 @@ class GuardianHomeActivity : Activity() {
             textSize = 20f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(dp(6).toFloat(), 1f)
+            // 시안 1498:38·1382:136 — 상태 카드는 **158로 고정**이다. 제목이 한 줄인 날
+            // (조용해요)에도 두 줄 자리를 비워 둔다. 홈은 매일 보는 화면이라 상태에 따라
+            // 카드가 오르내리면 아래 요약·가족 카드가 날마다 다른 자리에 놓인다.
+            // 어르신 홈(H1)은 반대로 194↔228로 늘어난다 — 거기서는 시안이 그렇게 그렸다
+            minLines = 2
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(ink))
             setPadding(0, dp(12), 0, 0)
@@ -392,6 +400,9 @@ class GuardianHomeActivity : Activity() {
      */
     private fun todayDone(today: List<Family.Event>) = Home.card(this).apply {
         setPadding(dp(20), dp(20), dp(20), dp(16))
+        // [Home.card]가 기본으로 다는 아래 여백 12를 끈다. 다음에 오는 요약 카드가 자기
+        // 위 여백 20을 갖고 있어 그대로 두면 32가 되는데, 시안은 20이다 (494 → 514)
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
         val apk = today.count { it.typeLabel == Family.KIND_APK }
         val moved = today.count { it.stopped && it.typeLabel != Family.KIND_APK }
 
@@ -498,7 +509,10 @@ class GuardianHomeActivity : Activity() {
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(Look.MINT))
             background = Look.pill(this@GuardianHomeActivity, Look.MINT_TINT, 12)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            // 시안 Chip/State는 「연결됨」이 54(글자 34 + 좌우 10)다. 우리 글자는 같은
+            // 12 Bold라도 36으로 넓어 좌우 10을 주면 알약이 52.7에 머물러 여백이 8.3까지
+            // 눌린다 — 글자가 가장자리에 닿아 잘려 보인다. 12를 주면 여백이 시안의 10이 된다
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
             )

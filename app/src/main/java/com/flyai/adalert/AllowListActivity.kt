@@ -165,14 +165,14 @@ class AllowListActivity : Activity() {
         })
         addView(TextView(this@AllowListActivity).apply {
             text = "해제"
-            textSize = 13f
+            textSize = 12f      // 시안 1234:36 — 알약 42x26, 글자 폭 22
             gravity = Gravity.CENTER
             letterSpacing = -0.015f
             includeFontPadding = false
             typeface = Look.bold(this@AllowListActivity)
             setTextColor(Look.color(Look.INK_SOFT))
             background = Look.box(this@AllowListActivity, Look.ON_MINT, Look.LINE, 8, 1f)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(4), dp(10), dp(4))   // 12 글자의 자연 행높이 17.4 + 8 = 26
             isClickable = true
             setOnClickListener { items.remove(name); paint() }
         })

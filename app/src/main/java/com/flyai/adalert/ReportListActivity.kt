@@ -1,6 +1,7 @@
 package com.flyai.adalert
 
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -27,6 +28,9 @@ class ReportListActivity : Activity() {
     private companion object {
         /** 시안 1401:2 — 목록에 두는 주 수 */
         const val WEEKS = 4
+
+        /** 하루의 밀리초 — 날짜 차이를 주 수로 바꿀 때만 쓴다 */
+        const val DAY_MS = 86_400_000L
     }
 
     private val ymd = SimpleDateFormat("yyyy.MM.dd", Locale.KOREA)
@@ -38,6 +42,8 @@ class ReportListActivity : Activity() {
         Insets.apply(this)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
+
+        findViewById<LinearLayout>(R.id.row_pick).setOnClickListener { pickDate() }
 
         val list = findViewById<LinearLayout>(R.id.list_weeks)
         repeat(WEEKS) { i -> list.addView(weekRow(i)) }
@@ -112,6 +118,40 @@ class ReportListActivity : Activity() {
             setImageResource(R.drawable.ic_h2_chev)
             layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
         })
+    }
+
+    /**
+     * 날짜로 찾기 (시안 1527:2).
+     *
+     * 목록은 네 주치뿐이라 그보다 오래된 주는 여기로만 닿는다. 고른 날이 **속한 주**로
+     * 가는 것이지 그 날 하루를 보는 것이 아니다 — 리포트의 단위가 주이기 때문이다.
+     *
+     * [ReportStats.weekStart]의 한 주는 달력의 월~일이 아니라 **오늘까지의 7일**이다.
+     * 그래서 며칠 전인지만 세어 7로 나누면 그대로 몇 주 전인지가 된다.
+     * 앞날은 고를 수 없다 — 아직 오지 않은 주의 리포트는 빈 화면일 수밖에 없다.
+     */
+    private fun pickDate() {
+        val now = Calendar.getInstance()
+        val dialog = DatePickerDialog(
+            this,
+            { _, y, m, d ->
+                val picked = midnight(Calendar.getInstance().apply { set(y, m, d) })
+                val today = midnight(Calendar.getInstance())
+                val days = ((today.timeInMillis - picked.timeInMillis) / DAY_MS).toInt()
+                startActivity(
+                    Intent(this, ReportActivity::class.java)
+                        .putExtra(ReportActivity.EXTRA_WEEK, (days / 7).coerceAtLeast(0))
+                )
+            },
+            now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)
+        )
+        dialog.datePicker.maxDate = System.currentTimeMillis()
+        dialog.show()
+    }
+
+    private fun midnight(c: Calendar) = c.apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }
 
     /** "2026.08.17 – 08.23" — 뒷날짜는 같은 해·달이 반복되므로 월·일만 */

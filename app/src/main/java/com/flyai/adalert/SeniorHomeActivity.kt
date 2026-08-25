@@ -500,7 +500,10 @@ class SeniorHomeActivity : Activity() {
             typeface = Look.bold(this@SeniorHomeActivity)
             setTextColor(Look.color(ink))
             background = Look.pill(this@SeniorHomeActivity, tint, 6)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            // 시안 Chip/State는 「연결됨」이 54(글자 34 + 좌우 10)다. 우리 글자는 같은
+            // 12 Bold라도 36으로 넓어 좌우 10을 주면 알약이 52.7에 머물러 여백이 8.3까지
+            // 눌린다 — 글자가 가장자리에 닿아 잘려 보인다. 12를 주면 여백이 시안의 10이 된다
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
             )
