@@ -64,7 +64,7 @@ GuADian의 기준은 광고 제거가 아니라 광고 인지 보조입니다. �
 | 광고 감지 | 광고 판별 | 광고 개입 | 보호 결과 전달 |
 | :-: | :-: | :-: | :-: |
 | 클릭 전 | 클릭 중 | 클릭 후 | 사용자-보호자 |
-| <img src="docs/images/before-click.jpg" width="180"> |  |  |  |
+| <img src="docs/images/before-click.jpg" width="180"> |  |  | <img src="docs/images/senior-home.png" width="180"> <img src="docs/images/guardian-home.png" width="180"> |
 
 ---
 
