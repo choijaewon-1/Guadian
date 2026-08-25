@@ -60,6 +60,10 @@ class SeniorSummaryActivity : Activity() {
     private fun header() {
         val header = findViewById<LinearLayout>(R.id.header)
         header.removeAllViews()
+        // 이 칸의 안쪽 여백은 홈 머리글에 맞춘 24다. 앱바에서는 뒤로 화살표가 x=7에
+        // 서야 하는데, 음수 여백으로 끌어내면 44 상자가 24에서 **잘려** 27만 남는다
+        // (실측). 어르신이 가장 자주 누르는 자리라 상자를 온전히 두고 여백을 7로 옮긴다
+        header.setPadding(dp(7), header.paddingTop, dp(24), header.paddingBottom)
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -69,7 +73,6 @@ class SeniorSummaryActivity : Activity() {
                 isClickable = true
                 setOnClickListener { finish() }
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
-                    .apply { leftMargin = -dp(17) }   // 화면 여백 24 안쪽에서 시안 x=7로
             })
             addView(TextView(this@SeniorSummaryActivity).apply {
                 text = "이번 주 안심 요약"

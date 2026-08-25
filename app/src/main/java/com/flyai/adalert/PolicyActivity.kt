@@ -53,6 +53,8 @@ class PolicyActivity : Activity() {
         // 시안 1377:8 부제 y=244 → 카드 y=290
         (findViewById<TextView>(R.id.text_sub).layoutParams as LinearLayout.LayoutParams)
             .topMargin = Look.dp(this, 10)
+        (findViewById<LinearLayout>(R.id.body).layoutParams as LinearLayout.LayoutParams)
+            .topMargin = Look.dp(this, 24)
 
         val body = findViewById<LinearLayout>(R.id.body)
         body.addView(Step.card(this).apply {
@@ -68,10 +70,14 @@ class PolicyActivity : Activity() {
         })
     }
 
-    /** 시안 Chip/State — 높이 24 · r12 · 12 Bold · 안쪽 10/5 */
+    /**
+     * 시안 Chip/State — 높이 24 · r12 · 12 Bold · 안쪽 가로 10.
+     * 위아래는 5가 아니라 3이다 — 12 글자의 자연 행높이가 17.4이라
+     * 5를 두면 알약이 28이 된다(실측). 3이면 시안과 같은 24
+     */
     private fun chip(g: Grade) = Step.badge(this, g.chip, g.ink, g.tint).apply {
         background = Look.pill(this@PolicyActivity, g.tint, 12)
-        setPadding(dp(10), dp(5), dp(10), dp(5))
+        setPadding(dp(10), dp(3), dp(10), dp(3))
     }
 
     private fun dp(v: Int) = Look.dp(this, v)

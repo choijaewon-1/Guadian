@@ -1,6 +1,7 @@
 package com.flyai.adalert
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -51,6 +52,9 @@ class Shield(
 
     private companion object {
         const val TAG = "Shield"
+
+        /** A01U 「위험한 설치 차단」 — [MeActivity]와 같은 이름을 본다 */
+        const val APK_BLOCK_KEY = "apkblock"
 
         /**
          * 판정 대기 상한. 초과 시 [Risk.UNKNOWN]으로 전환.
@@ -211,6 +215,14 @@ class Shield(
      * 호출 쪽에서 문장을 만들어 넘기면 "…알 수 없어요 에서 전달됨"처럼 이중 부착(실측)
      */
     fun showApkRisk(fileName: String, from: String?) {
+        // 어르신이 「위험한 설치 차단」(A01U)을 끈 폰에서는 덮지 않는다. 기록은 그대로
+        // 남는다 — 막지 않았다는 것과 있었던 일을 감추는 것은 다르다
+        if (!service.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(APK_BLOCK_KEY, true)
+        ) {
+            Log.i(TAG, "설치 파일 덮기 꺼짐 — $fileName")
+            return
+        }
         shownFor = "apk:$fileName"
         shownSite = null
         Log.i(TAG, "덮음(설치 파일) $fileName")

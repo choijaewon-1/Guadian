@@ -58,24 +58,26 @@
                 android:textSize="14.5sp" />
 
             <!--
-              「기간 선택」 — 시안에 있는 줄. 날짜 고르기는 아직 없어서 오른쪽 말은
-              「4주까지」로 두었다. 없는 기능을 있는 것처럼 적지 않는다
+              「기간 선택」 (시안 1527:2 — 52 · 아이콘 16x17 x=44 · 글 x=78 ·
+              오른쪽 「날짜로 찾기」 x=258 · 꺾쇠 x=336).
+              누르면 날짜를 고르고, 그 날이 속한 주의 리포트로 간다 (ReportListActivity)
             -->
             <LinearLayout
+                android:id="@+id/row_pick"
                 android:layout_width="match_parent"
-                android:layout_height="60dp"
+                android:layout_height="52dp"
                 android:layout_marginTop="18dp"
                 android:layout_marginBottom="16dp"
                 android:background="@drawable/card_line"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp">
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="10dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
+                    android:layout_marginEnd="17dp"
                     android:contentDescription="기간"
                     android:src="@drawable/ic_report_calendar" />
 
@@ -95,9 +97,16 @@
                     android:layout_height="wrap_content"
                     android:includeFontPadding="false"
                     android:letterSpacing="-0.015"
-                    android:text="4주까지"
+                    android:text="날짜로 찾기"
                     android:textColor="@color/ink_muted"
                     android:textSize="13.5sp" />
+
+                <ImageView
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginStart="10dp"
+                    android:contentDescription="열기"
+                    android:src="@drawable/ic_h2_chev" />
             </LinearLayout>
 
             <LinearLayout

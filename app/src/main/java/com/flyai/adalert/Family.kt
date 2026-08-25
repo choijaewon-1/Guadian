@@ -1,5 +1,6 @@
 package com.flyai.adalert
 
+import android.app.Activity
 import android.content.Context
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
@@ -164,6 +165,27 @@ object Family {
                 })
             }
             .addOnFailureListener { Log.w(TAG, "프로필 조회 실패: $it"); done(emptyList()) }
+    }
+
+    /**
+     * 01-2([NameActivity])에서 받아 둔 이름으로 이 폰의 프로필을 세운다.
+     *
+     * 그 이름은 여태 이 폰의 [NameActivity.PREFS]에만 있었고 아무도 읽지 않았다 —
+     * 프로필을 만드는 곳이 「누가 쓰는 폰인가요?」([ProfileActivity])뿐이었는데
+     * 보호자도 어르신도 그 화면을 지나지 않는다. 그래서 홈이 「안녕하세요」에서 멈추고
+     * 이름을 부르지 못했다.
+     *
+     * 가족에 들어간 **직후**에 부른다. 그 전에는 [familyId]가 없어 쓸 곳이 없다.
+     * 이미 고른 프로필이 있으면 그대로 둔다 — 두 번 만들면 같은 사람이 둘이 된다.
+     */
+    fun claimProfile(ctx: Context, role: String, done: () -> Unit = {}) {
+        if (current(ctx) != null) return done()
+        val name = NameActivity.savedName(ctx as Activity)
+        if (name.isBlank()) return done()
+        addProfile(name, role) { p ->
+            if (p != null) select(ctx, p)
+            done()
+        }
     }
 
     fun addProfile(name: String, role: String, done: (Profile?) -> Unit) {

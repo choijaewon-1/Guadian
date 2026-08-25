@@ -48,6 +48,15 @@ class GuardianHomeActivity : Activity() {
 
     /** 어르신 이름 + 마지막으로 그린 기록 — 이름이 늦게 도착하면 다시 그린다 */
     private var seniorName: String? = null
+
+    /**
+     * 프로필을 한 번이라도 읽었는가.
+     *
+     * 기록([Family.loadEvents])과 프로필([Family.profiles])이 각자 돌아와서, 프로필이
+     * 오기 전에 그리면 연결된 가족도 잠깐 「연결 전」으로 보인다. 누가 들어와 있는지
+     * 알기 전에는 어느 홈인지 정하지 않는다.
+     */
+    private var profilesKnown = false
     private var lastEvents: List<Family.Event> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,26 +101,38 @@ class GuardianHomeActivity : Activity() {
             textSize = 24f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(0f, 1.33f)
+            // 시안 「24/32」의 32는 줄 높이지 배수가 아니다. 한글의 자연 행높이가 이미
+            // 34.8이라 1.33을 곱하면 46이 되어 인사말 한 줄이 시안보다 14 두꺼워진다
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(Look.INK))
-            setPadding(0, dp(13), 0, 0)
+            // 시안은 인사말(92)을 「GuADian」 잉크 끝(79)에서 13 아래에 둔다. 그런데 우리
+            // 위 칸의 높이는 글자가 아니라 **아바타 40**이 정하므로, 같은 13을 주면 8 더
+            // 내려간다. 아바타는 오른쪽에 있어 시안에서도 인사말과 나란히 겹쳐 있다
+            setPadding(0, dp(5), 0, 0)
         }
         header.addView(hello)
 
         Family.profiles { all ->
-            val me = Family.current(this)?.name ?: all.firstOrNull { !it.isSenior }?.name
+            // 프로필이 아직 없어도 이름은 이 폰에 있다 — 01-2에서 받아 [NameActivity]에
+            // 넣어 둔 그 이름이다. 프로필은 가족이 만들어질 때(P05) 세워지므로, 그 전에
+            // 홈에 들르면 서버에는 아무것도 없다. 그렇다고 「안녕하세요」에서 멈추면
+            // 방금 이름을 적은 사람에게 앱이 그것을 잊은 것처럼 보인다
+            val me = Family.current(this)?.name
+                ?: all.firstOrNull { !it.isSenior }?.name
+                ?: NameActivity.savedName(this).ifBlank { null }
             val senior = all.firstOrNull { it.isSenior }?.name
             runOnUiThread {
                 hello.text = if (me != null) "안녕하세요, ${me}님" else "안녕하세요"
                 avatar.text = me?.take(1) ?: ""
                 seniorName = senior
+                profilesKnown = true
                 draw(lastEvents)
             }
         }
     }
 
     private fun draw(all: List<Family.Event>) {
+        if (!profilesKnown) return
         val body = findViewById<LinearLayout>(R.id.body)
         body.removeAllViews()
 
@@ -121,8 +142,13 @@ class GuardianHomeActivity : Activity() {
         }.time
         val today = all.filter { it.at?.after(from) == true }
 
-        // 연결 전에는 아래 세 카드가 말할 것이 없다 — 시안 E02도 연결 안내만 보여 준다
-        if (Family.familyId == null) {
+        // 연결 전에는 아래 세 카드가 말할 것이 없다 — 시안 E02도 연결 안내만 보여 준다.
+        //
+        // 묻는 것은 **어르신 폰이 들어왔는가**다. [Family.familyId]로 물으면 안 된다 —
+        // 이름과 달리 그것은 로그인 계정의 uid라 01(계정 만들기)을 지나는 순간 값이
+        // 생긴다. 그걸 기준으로 삼는 동안 갓 가입한 보호자도 곧장 메인 홈으로 가서
+        // E02(보호자 시작 홈)를 아무도 보지 못했다
+        if (seniorName == null) {
             body.addView(notLinkedCard())
             body.addView(Home.label(this, "가족 연결은 이렇게 진행돼요", 15f).apply {
                 typeface = Look.medium(this@GuardianHomeActivity)
@@ -194,7 +220,8 @@ class GuardianHomeActivity : Activity() {
         typeface = Look.bold(this@GuardianHomeActivity)
         setTextColor(Look.color(Look.ON_MINT))
         background = Look.pill(this@GuardianHomeActivity, fill, radius)
-        setPadding(dp(10), dp(6), dp(10), dp(6))
+        // 위 [chip]과 같은 이유 — 26에 자연 행높이 17.4를 넣으려면 위아래는 4가 한계다
+        setPadding(dp(10), dp(4), dp(10), dp(4))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)
         )
@@ -208,7 +235,11 @@ class GuardianHomeActivity : Activity() {
             textSize = 20f
             letterSpacing = -0.015f
             includeFontPadding = false
-            setLineSpacing(dp(6).toFloat(), 1f)
+            // 시안 1498:38·1382:136 — 상태 카드는 **158로 고정**이다. 제목이 한 줄인 날
+            // (조용해요)에도 두 줄 자리를 비워 둔다. 홈은 매일 보는 화면이라 상태에 따라
+            // 카드가 오르내리면 아래 요약·가족 카드가 날마다 다른 자리에 놓인다.
+            // 어르신 홈(H1)은 반대로 194↔228로 늘어난다 — 거기서는 시안이 그렇게 그렸다
+            minLines = 2
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(ink))
             setPadding(0, dp(12), 0, 0)
@@ -321,7 +352,10 @@ class GuardianHomeActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(dp(8), dp(14))
             })
             setOnClickListener {
-                Home.open(this@GuardianHomeActivity, SetupActivity::class.java)
+                // 시안 흐름(1036:4) — 「시작 홈(미연결) → 연결 코드 받기 → P05 연결 보내기」.
+                // P01(보호 설정)로 보내고 있었는데, 이 화면에 닿았다는 것 자체가 네 걸음을
+                // 이미 지났다는 뜻이다. 남은 일은 코드를 꺼내 가족에게 건네는 것뿐
+                Home.open(this@GuardianHomeActivity, InviteActivity::class.java)
             }
         })
     }
@@ -392,6 +426,9 @@ class GuardianHomeActivity : Activity() {
      */
     private fun todayDone(today: List<Family.Event>) = Home.card(this).apply {
         setPadding(dp(20), dp(20), dp(20), dp(16))
+        // [Home.card]가 기본으로 다는 아래 여백 12를 끈다. 다음에 오는 요약 카드가 자기
+        // 위 여백 20을 갖고 있어 그대로 두면 32가 되는데, 시안은 20이다 (494 → 514)
+        (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
         val apk = today.count { it.typeLabel == Family.KIND_APK }
         val moved = today.count { it.stopped && it.typeLabel != Family.KIND_APK }
 
@@ -498,7 +535,12 @@ class GuardianHomeActivity : Activity() {
             typeface = Look.bold(this@GuardianHomeActivity)
             setTextColor(Look.color(Look.MINT))
             background = Look.pill(this@GuardianHomeActivity, Look.MINT_TINT, 12)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            // 시안 Chip/State는 「연결됨」이 54(글자 34 + 좌우 10)다. 우리 글자는 같은
+            // 12 Bold라도 36으로 넓어 좌우 10을 주면 알약이 52.7에 머물러 여백이 8.3까지
+            // 눌린다 — 글자가 가장자리에 닿아 잘려 보인다. 12를 주면 여백이 시안의 10이 된다
+            // 알약을 24로 못 박아 두고 위아래 5를 주면 글자가 25.5를 요구해 **받침이 잘린다**.
+            // 12 글자의 자연 행높이가 17.4라 3씩이면 23.5로 딱 들어간다
+            setPadding(dp(12), dp(3), dp(12), dp(3))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
             )

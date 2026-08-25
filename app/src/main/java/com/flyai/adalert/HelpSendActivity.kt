@@ -154,7 +154,7 @@ class HelpSendActivity : Activity() {
             includeFontPadding = false
             typeface = Look.bold(this@HelpSendActivity)
             setTextColor(Look.color(Look.INK))
-            setPadding(0, dp(6), 0, dp(14))
+            setPadding(0, dp(3), 0, dp(13))   // 시안 1385:27 — 받는 사람 끝 543 → 이름 546 → 선 580
         }
         addView(toText)
         addView(Step.divider(this@HelpSendActivity))
@@ -167,14 +167,9 @@ class HelpSendActivity : Activity() {
             setPadding(0, dp(14), 0, 0)
         }
         addView(preview)
-        addView(TextView(this@HelpSendActivity).apply {
-            text = "안내는 문자로 전달돼요"
-            textSize = 12.5f
-            letterSpacing = -0.015f
-            includeFontPadding = false
-            setTextColor(Look.color(Look.INK_MUTED))
-            setPadding(0, dp(12), 0, 0)
-        })
+        // 「안내는 문자로 전달돼요」 한 줄이 여기 있었다. 시안 Card/Preview(1385:25)는
+        // 받는 사람 · 이름 · 선 · 문구까지 152로 끝난다 — 아래 버튼이 「안내 보내고
+        // 전화하기」라 무엇으로 가는지는 그 글자가 이미 말한다
     }
 
     /** 고른 것에 맞춰 버튼·목록·미리보기를 한 번에 다시 칠한다 */

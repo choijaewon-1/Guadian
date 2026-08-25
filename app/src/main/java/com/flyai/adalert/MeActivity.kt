@@ -31,6 +31,14 @@ import android.widget.TextView
  */
 class MeActivity : Activity() {
 
+    private companion object {
+        /** 「위험한 설치 차단」 — [Shield.showApkRisk]가 같은 이름을 본다 */
+        const val KEY_APK_BLOCK = "apkblock"
+
+        /** 「큰 글씨와 쉬운 안내」 — P03([NotifyActivity])이 정해 둔 그 값 */
+        const val KEY_BIG_TEXT = "bigtext"
+    }
+
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     /** 어르신 화면이면 true — 카드·글자 한 치수 큼 (A01U) */
@@ -148,17 +156,26 @@ class MeActivity : Activity() {
             (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
         })
 
-        // 시안은 「위험한 설치 차단」·「큰 글씨와 쉬운 안내」 둘만 보여 주지만, 이 폰에서
-        // 실제로 켜고 끄는 값은 아래 다섯이다. 시안의 카드 모양(줄 + 오른쪽 스위치)에
-        // 우리 값들을 넣었다 — 없는 스위치를 그려 두는 대신 있는 스위치를 보여 준다
+        // 시안 1405:18 — 줄 둘, 설명 없이 제목과 스위치뿐. 무엇을 막을지에 대한 답이다
         body.addView(Home.label(this, "적용된 보호 설정", 14f)
+            .apply { setPadding(0, dp(24), 0, dp(10)) })
+        body.addView(card(
+            toggleRow("위험한 설치 차단", null, KEY_APK_BLOCK),
+            divider(),
+            toggleRow("큰 글씨와 쉬운 안내", null, KEY_BIG_TEXT),
+        ))
+
+        // 시안에 없는 카드. 위 둘과 성격이 다르다 — 저쪽이 「무엇을 막을지」라면 이쪽은
+        // **이 폰에서 어떻게 보이고 들릴지**다. 글씨가 잘 보이는지 소리가 들리는지는
+        // 어르신 본인만 아는 것이고, 보호자 화면(13G)은 11F를 거쳐야 해서 닿지 못한다.
+        // 「투터치」는 13G에 같은 스위치가 있어 뺐다 — 한 값을 두 곳에서 켜고 끄면
+        // 어느 쪽이 진짜인지 알 수 없다
+        body.addView(Home.label(this, "화면과 알림 방식", 14f)
             .apply { setPadding(0, dp(24), 0, dp(10)) })
         body.addView(card(
             toggleRow("화면에 표시", "광고에 테두리와 배지를 그려요", "visual"),
             divider(),
             borderWidthRow(),
-            divider(),
-            toggleRow("투터치", "광고는 한 번 더 눌러야 열려요 (기본)", "twotouch"),
             divider(),
             toggleRow("알림음", "위험한 광고를 만나면 소리로 알려요", "sound"),
             divider(),
@@ -449,7 +466,7 @@ class MeActivity : Activity() {
     }
 
     /** 켜고 끄는 줄. 값은 이 폰에만 저장 — 알림 방식은 폰마다 다를 수 있음 */
-    private fun toggleRow(title: String, desc: String, key: String) = row(
+    private fun toggleRow(title: String, desc: String?, key: String) = row(
         title, desc,
         right = Step.toggle(this, prefs.getBoolean(key, true)) { on ->
             prefs.edit().putBoolean(key, on).apply()

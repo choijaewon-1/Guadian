@@ -57,13 +57,6 @@ class EventListActivity : Activity() {
         list = findViewById(R.id.list_events)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
-        findViewById<ImageView>(R.id.btn_info).setOnClickListener {
-            // 시안(07G)에 부제 줄 없음 → 평소 숨김, 도움말 누를 때만 표시
-            findViewById<TextView>(R.id.text_sub).apply {
-                text = "위험·주의로 판정된 기록만 모입니다. 안전한 광고는 남기지 않습니다."
-                visibility = android.view.View.VISIBLE
-            }
-        }
         findViewById<Button>(R.id.btn_top).apply {
             setOnClickListener { openWorst() }
             Look.mintShadow(this)
@@ -213,14 +206,21 @@ class EventListActivity : Activity() {
         addView(chip(
             if (e.stopped) "차단" else "안내",
             if (e.stopped) Look.DANGER else CAUTION_INK,
-            if (e.stopped) Look.DANGER_TINT else Look.WARN_TINT, 22, 6
+            if (e.stopped) Look.DANGER_TINT else Look.WARN_TINT, 22, 6, hPad = 15
         ).apply {
             (layoutParams as LinearLayout.LayoutParams).leftMargin = dp(10)
         })
     }
 
-    /** 알약 하나 (시안 Chip/State — 11.5 Bold · 안쪽 가로 10) */
-    private fun chip(text: String, ink: String, tint: String, height: Int, radius: Int) =
+    /**
+     * 알약 하나 (시안 Chip/State — 11.5 Bold).
+     *
+     * 좌우 여백이 자리마다 다르다. 왼쪽 「확인 필요」는 65에 글자 45라 10이지만,
+     * 오른쪽 등급 알약은 52에 글자 22라 15다 — 짧은 말일수록 넉넉하게 두었다.
+     */
+    private fun chip(
+        text: String, ink: String, tint: String, height: Int, radius: Int, hPad: Int = 10,
+    ) =
         TextView(this).apply {
             this.text = text
             textSize = 11.5f
@@ -230,7 +230,7 @@ class EventListActivity : Activity() {
             typeface = Look.bold(this@EventListActivity)
             setTextColor(Look.color(ink))
             background = Look.pill(this@EventListActivity, tint, radius)
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(hPad), 0, dp(hPad), 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(height)
             )

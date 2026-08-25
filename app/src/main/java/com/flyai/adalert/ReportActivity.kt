@@ -59,10 +59,6 @@ class ReportActivity : Activity() {
         Insets.apply(this)
 
         findViewById<ImageView>(R.id.btn_back).setOnClickListener { finish() }
-        findViewById<ImageView>(R.id.btn_info).setOnClickListener {
-            findViewById<TextView>(R.id.text_sub).text =
-                "최근 7일의 기록을 세어 보여줍니다. 지난 7일과 견주어 좋아졌는지도 말해 줍니다."
-        }
         // 시안 11G-2 아래 버튼 '위험 앱 확인하기' — 기록 목록(07G)으로
         val open = findViewById<Button>(R.id.btn_events)
         Look.mintShadow(open)
@@ -198,7 +194,7 @@ class ReportActivity : Activity() {
             })
             addView(TextView(this@ReportActivity).apply {
                 text = "보호 완료 ${doneN}건"
-                textSize = 30f
+                textSize = 26f      // 시안 1221:4 — 줄 높이 35 (30이면 52까지 부푼다)
                 letterSpacing = -0.015f
                 includeFontPadding = false
                 typeface = Look.bold(this@ReportActivity)
@@ -239,7 +235,7 @@ class ReportActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(TextView(this@ReportActivity).apply {
                 text = value
-                textSize = 21f
+                textSize = 18f      // 시안 1293:37 — 줄 높이 25
                 gravity = Gravity.CENTER
                 letterSpacing = -0.015f
                 includeFontPadding = false

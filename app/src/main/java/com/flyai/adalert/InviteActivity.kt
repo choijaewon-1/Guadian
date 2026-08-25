@@ -82,6 +82,8 @@ class InviteActivity : Activity() {
                         stateHint.text = error
                     } else {
                         code = c; pin = p; showCode()
+                        // 계정이 방금 생겼다 — 01-2의 이름을 이제야 프로필로 세울 수 있다
+                        Family.claimProfile(this, Family.ROLE_GUARDIAN)
                     }
                 }
             }
@@ -124,7 +126,8 @@ class InviteActivity : Activity() {
                 includeFontPadding = false
                 typeface = Look.bold(this@InviteActivity)
                 setTextColor(Look.color(Look.MINT))
-                setPadding(0, dp(3), 0, 0)
+                // 위 틈 없음 — 34 글자의 자연 행높이(49)가 이미 시안의 44보다 커서
+                // 여백까지 더하면 카드가 시안(104)보다 8 높아진다(실측)
             }
             addView(codeText)
         })
@@ -229,7 +232,8 @@ class InviteActivity : Activity() {
                 typeface = Look.bold(this@InviteActivity)
                 setTextColor(Look.color(Look.INK_SOFT))
                 background = Look.box(this@InviteActivity, Look.ON_MINT, Look.LINE, 13, 1f)
-                setPadding(dp(9), dp(6), dp(9), dp(6))
+                // 위아래 4 — 12 글자의 자연 행높이 17.4에 더해 시안의 26이 된다
+                setPadding(dp(9), dp(4), dp(9), dp(4))
             }
             addView(pinChip)
         })

@@ -79,7 +79,7 @@ class FamilySettingsActivity : Activity() {
         return "앱 ${apps} · 사이트 ${all.size - apps}"
     }
 
-    /** 시안 1401:42 — #F5F7FA r16 · 점 8 + 「연결됨」 13 · 굵은 한 줄 · 오른쪽 「상세」 알약 */
+    /** 시안 1401:42 — #F5F7FA r16 · 점 10 + 「연결됨」 13 · 굵은 한 줄 · 오른쪽 「상세」 알약 */
     private fun stateCard() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -98,7 +98,7 @@ class FamilySettingsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(View(this@FamilySettingsActivity).apply {
                     background = Look.dot(Look.MINT)
-                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))  // 시안 1403:5
                         .apply { rightMargin = dp(7) }
                 })
                 addView(TextView(this@FamilySettingsActivity).apply {
@@ -130,7 +130,7 @@ class FamilySettingsActivity : Activity() {
             typeface = Look.bold(this@FamilySettingsActivity)
             setTextColor(Look.color(Look.INK_SOFT))
             background = Look.pill(this@FamilySettingsActivity, Look.LINE_SOFT, 6)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(4), dp(10), dp(4))   // 시안 1403:8 — 알약 43x26
             isClickable = true
             setOnClickListener {
                 startActivity(Intent(this@FamilySettingsActivity, ReportListActivity::class.java))

@@ -165,14 +165,14 @@ class AllowListActivity : Activity() {
         })
         addView(TextView(this@AllowListActivity).apply {
             text = "해제"
-            textSize = 13f
+            textSize = 12f      // 시안 1234:36 — 알약 42x26, 글자 폭 22
             gravity = Gravity.CENTER
             letterSpacing = -0.015f
             includeFontPadding = false
             typeface = Look.bold(this@AllowListActivity)
             setTextColor(Look.color(Look.INK_SOFT))
             background = Look.box(this@AllowListActivity, Look.ON_MINT, Look.LINE, 8, 1f)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(4), dp(10), dp(4))   // 12 글자의 자연 행높이 17.4 + 8 = 26
             isClickable = true
             setOnClickListener { items.remove(name); paint() }
         })
@@ -204,7 +204,9 @@ class AllowListActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
         ).apply { topMargin = dp(12); bottomMargin = dp(4) }
         setOnClickListener {
-            findViewById<TextView>(R.id.text_note).text =
+            // 이 블록의 this는 방금 만든 TextView다. 그냥 findViewById를 부르면 화면이
+            // 아니라 **그 글자 상자 안**을 뒤져 null이 오고, 누르는 순간 앱이 죽는다
+            this@AllowListActivity.findViewById<TextView>(R.id.text_note).text =
                 "허용은 위험 기록에서 「항상 허용」을 눌러 추가해요\n" +
                 "이름을 손으로 적으면 오타 하나로 허용이 되지 않아요"
         }

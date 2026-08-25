@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -48,6 +49,22 @@ class SeniorHomeActivity : Activity() {
 
         header()
         SeniorSummaryActivity.tabs(this, 0)
+        askNotify()
+    }
+
+    /**
+     * 알림 허용을 여기서 처음 묻는다.
+     *
+     * S03(필수 권한)은 접근성 하나만 다룬다 — 시안이 그렇고, 준비 단계에서 창을 여러 번
+     * 띄우면 어르신이 무엇에 답하는지 잃는다. 보호자가 보낸 안내([PushService])가 닿는
+     * 곳은 이 화면부터라, 필요해지는 자리에서 묻는 편이 앞뒤가 맞는다.
+     * 한 번 답한 뒤에는 시스템이 다시 띄우지 않으므로 매번 불러도 성가시지 않다.
+     */
+    private fun askNotify() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     override fun onResume() {
@@ -308,7 +325,8 @@ class SeniorHomeActivity : Activity() {
                         else -> Look.MINT
                     }, 6
                 )
-                setPadding(dp(10), dp(6), dp(10), dp(6))
+                // 위 [chip]과 같은 이유 — 26에 자연 행높이 17.4를 넣으려면 위아래는 4가 한계다
+                setPadding(dp(10), dp(4), dp(10), dp(4))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, dp(26)
                 )
@@ -483,7 +501,12 @@ class SeniorHomeActivity : Activity() {
             typeface = Look.bold(this@SeniorHomeActivity)
             setTextColor(Look.color(ink))
             background = Look.pill(this@SeniorHomeActivity, tint, 6)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            // 시안 Chip/State는 「연결됨」이 54(글자 34 + 좌우 10)다. 우리 글자는 같은
+            // 12 Bold라도 36으로 넓어 좌우 10을 주면 알약이 52.7에 머물러 여백이 8.3까지
+            // 눌린다 — 글자가 가장자리에 닿아 잘려 보인다. 12를 주면 여백이 시안의 10이 된다
+            // 알약을 24로 못 박아 두고 위아래 5를 주면 글자가 25.5를 요구해 **받침이 잘린다**.
+            // 12 글자의 자연 행높이가 17.4라 3씩이면 23.5로 딱 들어간다
+            setPadding(dp(12), dp(3), dp(12), dp(3))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, dp(24)
             )

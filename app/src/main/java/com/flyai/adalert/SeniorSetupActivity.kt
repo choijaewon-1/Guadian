@@ -3,6 +3,7 @@ package com.flyai.adalert
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -54,6 +55,16 @@ class SeniorSetupActivity : Activity() {
             )
         }
         findViewById<LinearLayout>(R.id.body).addView(card)
+
+        // 시안 1200:99 — 안내 카드가 버튼 위가 아니라 **목록 바로 아래**(573)에 붙는다.
+        // [Step]의 기본 자리는 버튼 위다: 긴 화면에서 스크롤 끝에 두면 윗변만 보이기 때문.
+        // 이 화면은 목록이 546에서 끝나 아래 자리도 접히지 않으므로 시안 자리로 옮긴다.
+        // 왼쪽 안쪽 여백 40도 시안 값이다 (1200:100 x=62 · 카드 x=22 기준).
+        val note = findViewById<TextView>(R.id.text_notice)
+        (note.parent as ViewGroup).removeView(note)
+        findViewById<LinearLayout>(R.id.scroll_content).addView(note)
+        (note.layoutParams as LinearLayout.LayoutParams).topMargin = Look.dp(this, 27)
+        note.setPadding(Look.dp(this, 40), note.paddingTop, note.paddingEnd, note.paddingBottom)
 
         // 준비한 사람을 이름으로 표시 — "가족"보다 "한민수님"이 더 안심된다
         Family.profiles { all ->

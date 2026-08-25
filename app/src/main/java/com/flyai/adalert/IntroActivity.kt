@@ -62,6 +62,8 @@ class IntroActivity : Activity() {
                 "p03" -> NotifyActivity::class.java
                 "p04" -> ShareActivity::class.java
                 "p05" -> InviteActivity::class.java
+                "fcg" -> InviteActivity::class.java     // FC-G — 아래에서 관리 모드로 연다
+                "signedup" -> SignedUpActivity::class.java
                 "p06" -> LinkedActivity::class.java
                 "s01" -> SeniorSetupActivity::class.java
                 "s02" -> ConsentActivity::class.java
@@ -88,7 +90,12 @@ class IntroActivity : Activity() {
             // 화면 훑어보는 중 앱이 자꾸 꺼짐. 소개를 뒤에 남기면 뒤로가기 돌아올 자리 확보.
             // preview 표시 동봉 — 데이터 없이 열린 화면이 시안의 예시를 채워 보여주기 위함
             // (13G의 허용 목록). 다른 화면은 이 값 미사용.
-            if (target != null) startActivity(Intent(this, target).putExtra("preview", true))
+            if (target != null) startActivity(
+                Intent(this, target).putExtra("preview", true)
+                    // FC-G(1475:2)는 P05와 같은 화면의 **관리 모드**다 — 이미 만든 코드를
+                    // 다시 꺼내 보는 자리라 따로 열 길이 없으면 눈으로 확인할 수 없다
+                    .putExtra(InviteActivity.EXTRA_MANAGE, screen == "fcg")
+            )
         }
         val me = Family.current(this)
         if (screen == null && !preview && Family.familyId != null && me != null) {
