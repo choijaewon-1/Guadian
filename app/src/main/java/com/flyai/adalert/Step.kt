@@ -142,7 +142,7 @@ object Step {
     fun card(a: Activity, senior: Boolean = false) = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL
         background = Look.box(a, Look.CARD, null, if (senior) 18 else 16)
-        val v = dp(a, if (senior) 11 else 6)
+        val v = dp(a, if (senior) 11 else 8)
         setPadding(dp(a, 20), v, dp(a, 20), v)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -221,7 +221,9 @@ object Step {
     ) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val v = dp(a, if (senior) 13 else 13)
+        // 시안의 줄 높이는 64(P01 1359:9 구분선 73·138 사이)다. 글 덩어리가
+        // 44이라 위아래 10씩이 남는다 — 13을 쓰면 줄마다 9씩 밀려 카드가 24 커졌다(실측)
+        val v = dp(a, if (senior) 13 else 10)
         setPadding(0, v, 0, v)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -273,7 +275,8 @@ object Step {
                 includeFontPadding = false
                 setLineSpacing(dp(a, 3).toFloat(), 1f)
                 setTextColor(Look.color(Look.INK_SOFT))
-                setPadding(0, dp(a, 3), 0, 0)
+                // 위 틈 없음 — 제목의 자연 행높이(16.5 → 24)가 시안의
+                // 제목→설명 간격 24와 같아 그것만으로 맞는다
             })
         })
 
